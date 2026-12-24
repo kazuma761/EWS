@@ -79,7 +79,7 @@ td.conf{padding:7px 9px;font-weight:600;font-variant-numeric:tabular-nums}
     <div id="files" class="gap" hidden></div>
     <div class="row gap">
       <span class="message grow" id="message" role="status"></span>
-      <button type="button" class="btn" id="clear" hidden>Clear all</button>
+      <button type="button" class="btn" id="clear" title="Stop reading, remove every file and bill, and start a new session" hidden>Clear all</button>
       <button type="button" class="btn main" id="go" disabled>Read bills</button>
     </div>
     <input type="file" id="picker" multiple hidden>
@@ -211,15 +211,17 @@ td.conf{padding:7px 9px;font-weight:600;font-variant-numeric:tabular-nums}
     }
     $('go').textContent = state.job ? 'Stop' : 'Read bills';
     $('go').disabled = !state.job && !state.files.some((f) => f.state === 'waiting');
-    $('clear').hidden = !!state.job || !state.files.length;
+    $('clear').hidden = !state.files.length && !state.rows.length;  // also while reading: the way to start again
   }
   $('drop').onclick = () => $('picker').click();
   $('picker').onchange = () => { add([...$('picker').files]); $('picker').value = ''; };
   addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
   addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
   addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); if (state.config) add([...e.dataTransfer.files]); });
-  $('clear').onclick = () => {
-    if (!state.saved && !confirm('Remove all files and what was read from them?')) return;
+  $('clear').onclick = () => {   // a new session: what is being read stops, every file and bill goes
+    const job = state.job;
+    if ((job || !state.saved) && !confirm(job ? 'Stop reading, remove all files and the bills read from them, and start a new session?' : 'Remove all files and what was read from them, and start a new session?')) return;
+    if (job) { job.stopped = job.cleared = true; stop(job); }
     state.files = []; state.rows = []; state.saved = true; say('message', ''); showFiles(); showSheet();
   };
 
@@ -253,9 +255,9 @@ td.conf{padding:7px 9px;font-weight:600;font-variant-numeric:tabular-nums}
         try { view = await json('/api/v1/jobs/' + job.id); misses = 0; } catch (err) { if (err.status || ++misses > 5) throw err; }
       }
       if (job.id) call('/api/v1/jobs/' + job.id, { method: 'DELETE' }).catch(() => {});
-    } catch (err) { say('message', err.message, true); }
+    } catch (err) { if (!job.stopped) say('message', err.message, true); }  // stopped: the service has forgotten the job, as asked
     for (const f of queue) if (f.state === 'waiting' || f.state === 'reading') Object.assign(f, { state: 'waiting', what: size(f.file.size) });
-    if (job.stopped) say('message', 'Stopped');
+    if (job.stopped && !job.cleared) say('message', 'Stopped');
     state.job = null; showFiles(); await compare();
   }
   const stop = (job) => job.id && call('/api/v1/jobs/' + job.id, { method: 'DELETE' }).catch(() => {});
