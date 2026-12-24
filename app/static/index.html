@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invoices to Excel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{
+  color-scheme:light dark;
+  --page:#f4f5f7; --card:#fff; --line:#dcdfe5; --soft:#eef0f4; --text:#1b1f27; --muted:#5e6675;
+  --main:#1d5fd1; --on-main:#fff; --ok:#1a7f4b; --ok-bg:#e2f4ea; --warn:#8a5300; --warn-bg:#fff1d6; --bad:#b3261e; --bad-bg:#fde7e5;
+}
+@media (prefers-color-scheme:dark){:root{
+  --page:#14161b; --card:#1d2027; --line:#343945; --soft:#272b34; --text:#e8eaf0; --muted:#a0a8b7;
+  --main:#7fb0ff; --on-main:#0d1b33; --ok:#7bd3a3; --ok-bg:#1a3527; --warn:#f3c179; --warn-bg:#3b2d13; --bad:#ff9d94; --bad-bg:#431f1c;
+}}
+body{margin:0;background:var(--page);color:var(--text);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+main{max-width:1500px;margin:0 auto;padding:20px 20px 60px}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:22px;margin:0;font-weight:650} h2{font-size:16px;margin:0;font-weight:650}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.muted{color:var(--muted)} .small{font-size:12.5px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px} .grow{flex:1}
+.gap{margin-top:12px}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:7px;padding:7px 14px}
+.btn:hover{background:var(--soft)} .btn[disabled]{opacity:.5;cursor:default}
+.btn.main{background:var(--main);border-color:var(--main);color:var(--on-main);font-weight:600} .btn.main:hover{filter:brightness(1.08)}
+.mini{border:1px solid var(--line);background:none;border-radius:6px;padding:2px 8px;font-size:12.5px} .mini:hover{background:var(--soft)}
+.mini[aria-pressed=true]{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+.field{border:1px solid var(--line);background:var(--card);border-radius:7px;padding:6px 9px}
+.drop{display:block;width:100%;border:2px dashed var(--line);background:none;border-radius:10px;padding:26px;text-align:center}
+.drop:hover,.drop.over{border-color:var(--main);background:var(--soft)} .drop b{display:block;font-size:15px}
+.file{display:flex;gap:12px;align-items:center;padding:6px 2px;border-bottom:1px solid var(--line)}
+.file .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file .what{color:var(--muted);text-align:right} .file.done .what{color:var(--ok)} .file.error .what,.file.partial .what{color:var(--warn)}
+.file progress{width:90px;accent-color:var(--main)}
+.note{color:var(--warn);font-size:12.5px;padding:3px 2px}
+.message{min-height:20px} .message.err{color:var(--bad)}
+.sheet{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:8px;margin-top:12px}
+table{border-collapse:separate;border-spacing:0;font-size:13px}
+th{position:sticky;top:0;z-index:2;background:var(--soft);text-align:left;padding:8px;white-space:nowrap;border-bottom:1px solid var(--line)}
+td{padding:2px;border-bottom:1px solid transparent;vertical-align:top}
+tr.last td{border-bottom-color:var(--line)}
+th:first-child,td:first-child{position:sticky;left:0;z-index:1;background:var(--card);border-right:1px solid var(--line)}
+th:first-child{z-index:3;background:var(--soft)}
+td.head{padding:6px 8px;min-width:230px;max-width:260px}
+td.head label{display:flex;gap:7px;align-items:center} td.head button{border:0;background:none;padding:0;text-decoration:underline;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.flag:not(:empty){display:inline-block;padding:0 7px;border-radius:6px;font-weight:600;margin-right:6px}
+td.why{border-bottom-color:var(--line);min-width:330px;max-width:420px;padding:6px 8px;font-size:12.5px}
+td.why div{margin-bottom:2px} td.why b{font-weight:600}
+td.acts{white-space:nowrap;padding:5px 8px}
+.cell{display:block;width:100%;border:0;border-left:3px solid transparent;background:none;border-radius:5px;padding:5px 7px;resize:none;min-height:30px}
+.cell:hover{background:var(--soft)}
+td.ok .cell{border-left-color:var(--ok)} td.check .cell{border-left-color:var(--warn);background:var(--warn-bg)}
+tr.checked td.check .cell{background:none;border-left-color:var(--ok)} tr.skipped td{opacity:.45}
+td.conf{padding:7px 9px;font-weight:600;font-variant-numeric:tabular-nums}
+.s{min-width:112px}.m{min-width:155px}.l{min-width:215px}.xl{min-width:300px}
+.mark{font-weight:600;border-radius:6px} .mark option{background:var(--card);color:var(--text)}
+.good{background:var(--ok-bg)!important;color:var(--ok)} .odd{background:var(--warn-bg)!important;color:var(--warn)} .bad{background:var(--bad-bg)!important;color:var(--bad)} .plain{color:var(--muted)}
+.why .bad,.why .odd{border-radius:6px;padding:3px 7px}
+.columns{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:4px 18px;margin-top:10px}
+.column{display:flex;align-items:center;gap:7px} .column input[type=text]{flex:1;min-width:0;padding:4px 7px} .column .key{width:128px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.column.off{opacity:.55}
+.opts label{display:inline-flex;gap:6px;align-items:center;margin-right:16px}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Invoices to Excel</h1><span class="muted small" id="service"></span><span class="grow"></span><a class="small" href="/docs">API</a></header>
+
+  <section>
+    <button type="button" class="drop" id="drop"><b>Drop bills here, or click to choose</b><span class="muted" id="types"></span></button>
+    <div id="files" class="gap" hidden></div>
+    <div class="row gap">
+      <span class="message grow" id="message" role="status"></span>
+      <button type="button" class="btn" id="clear" hidden>Clear all</button>
+      <button type="button" class="btn main" id="go" disabled>Read bills</button>
+    </div>
+    <input type="file" id="picker" multiple hidden>
+  </section>
+
+  <section id="result" hidden>
+    <div class="row"><h2>Bills</h2><span class="muted" id="count"></span></div>
+    <p class="muted small" style="margin:4px 0 0">Shaded values need a look. Click a file name to open the bill, click a value to correct it. Untick a bill to leave it out of the sheet.</p>
+    <div class="sheet"><table id="grid"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="export" hidden>
+    <div class="row">
+      <h2>Download</h2>
+      <select class="field" id="template" aria-label="Template"></select>
+      <button type="button" class="btn" id="edit">Choose columns</button>
+      <button type="button" class="btn" id="upload">Use my Excel template</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="csv">CSV</button>
+      <button type="button" class="btn main" id="xlsx">Excel</button>
+    </div>
+    <div class="row opts gap small" id="options">
+      <label><input type="checkbox" id="checks">Sheet of what to check</label>
+      <label><input type="checkbox" id="summary">Sheet with one row per bill</label>
+      <label><input type="checkbox" id="totals">Totals row</label>
+      <label><input type="checkbox" id="repeat_details">Repeat bill details on every row</label>
+      <label><input type="checkbox" id="repeat_totals">Repeat totals on every row</label>
+    </div>
+    <div id="editor" hidden>
+      <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+      <div class="row">
+        <label id="rows-by">Rows <select class="field" id="by"><option value="lines">one for each item</option><option value="bills">one for each bill</option></select></label>
+        <span class="opts" id="only"><span class="muted">Only bills marked:</span> </span>
+      </div>
+      <div class="columns" id="columns"></div>
+      <div class="row gap">
+        <button type="button" class="btn" id="fixed">Add a fixed column</button>
+        <span class="grow"></span>
+        <input type="text" class="field" id="name" placeholder="Template name" aria-label="Template name" maxlength="60">
+        <button type="button" class="btn" id="save">Save template</button>
+        <button type="button" class="btn" id="delete" hidden>Delete template</button>
+      </div>
+    </div>
+    <div class="message gap" id="export-message" role="status"></div>
+    <input type="file" id="book" accept=".xlsx" hidden>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const many = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const size = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+  const amount = (t) => { const n = parseFloat(String(t || '').replace(/[^0-9.\-]/g, '')); return Number.isFinite(n) ? n : null; };
+  const TAXES = ['CGSTAmount', 'SGSTAmount', 'IGSTAmount'], SUM = ['InvoiceTotal', 'Discount', 'TaxableValue', 'TotalTaxAmount', ...TAXES];
+  const LONG = ['VendorAddress', 'BillingAddress'];
+  const WIDTH = { VendorAddress: 'xl', BillingAddress: 'xl', Description: 'xl', VendorName: 'l', CustomerName: 'l', BillingAddressRecipient: 'l', VendorAddressRecipient: 'l', InvoiceId: 'm', VendorGST: 'm', CustomerGST: 'm', Authenticity: 'm' };
+  const TONE = { 'Original (verified)': 'good', Original: 'plain', Check: 'odd', Duplicate: 'odd', Edited: 'bad', Generated: 'bad' };
+  const state = { config: null, files: [], rows: [], job: null, next: 1, saved: true, templates: [], layout: [] };
+  let key = sessionStorage.getItem('invoice-key') || '';
+
+  function say(id, text, bad) { $(id).textContent = text || ''; $(id).className = 'message ' + (id === 'message' ? 'grow ' : 'gap ') + (bad ? 'err' : 'muted'); }
+  async function call(path, options = {}) {
+    let res;
+    try { res = await fetch(path, { ...options, headers: { ...(options.headers || {}), ...(key ? { 'X-API-Key': key } : {}) } }); }
+    catch { throw new Error('The service does not answer. Is it still running?'); }
+    if (res.status === 401) {
+      const given = prompt('API key of the invoice service');
+      if (given) { key = given.trim(); sessionStorage.setItem('invoice-key', key); return call(path, options); }
+    }
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))).detail;
+      const failed = new Error(typeof detail === 'string' ? detail : 'The request failed (' + res.status + ').'); failed.status = res.status; throw failed;
+    }
+    return res;
+  }
+  const json = async (path, options) => (await call(path, options)).json();
+  const send = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  /* Start */
+  async function load() {
+    try { state.config = await json('/api/v1/config'); state.templates = await json('/api/v1/templates'); }
+    catch (err) { say('message', err.message, true); return; }
+    const c = state.config;
+    $('picker').accept = c.accepted.join(',');
+    $('types').textContent = 'JPG, PNG, PDF or Word (.docx), up to ' + c.max_upload_mb + ' MB each';
+    const head = el('tr');
+    for (const [title] of c.columns) head.append(el('th', '', title));
+    head.append(el('th', '', 'To check'), el('th'));
+    $('grid').tHead.replaceChildren(head);
+    for (const status of c.statuses) {
+      const label = el('label'), box = el('input'); box.type = 'checkbox'; box.value = status;
+      label.append(box, status); $('only').append(label);
+    }
+    showTemplates(''); health();
+  }
+  async function health() {
+    const h = await json('/health').catch(() => ({ ok: false, model: 'The service does not answer.' }));
+    $('service').textContent = h.ok ? 'Model ready' : h.model;
+    if (!h.ok) setTimeout(health, 10000);
+  }
+
+  /* Files */
+  function add(list) {
+    const refused = [];
+    for (const file of list) {
+      const type = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : '';
+      if (!state.config.accepted.includes(type)) refused.push(file.name + ' (not a picture, PDF or Word .docx)');
+      else if (file.size > state.config.max_upload_mb * 1048576) refused.push(file.name + ' (over ' + state.config.max_upload_mb + ' MB)');
+      else state.files.push({ id: state.next++, file, state: 'waiting', what: size(file.size), notes: [], done: 0, pages: 0 });
+    }
+    say('message', refused.length ? 'Not added: ' + refused.join(', ') : '', true); showFiles();
+  }
+  function showFiles() {
+    $('files').replaceChildren(); $('files').hidden = !state.files.length;
+    for (const f of state.files) {
+      const line = el('div', 'file ' + f.state), name = el('span', 'name', f.file.name); name.title = f.file.name;
+      line.append(name);
+      if (f.state === 'reading' && f.pages > 1) { const bar = el('progress'); bar.max = f.pages; bar.value = f.done; line.append(bar); }
+      line.append(el('span', 'what', f.what));
+      if (!state.job) {
+        const x = el('button', 'mini', 'Remove'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + f.file.name);
+        x.onclick = () => { state.files = state.files.filter((o) => o !== f); state.rows = state.rows.filter((r) => r.source !== f); showFiles(); compare(); };
+        line.append(x);
+      }
+      $('files').append(line);
+      for (const note of f.notes) $('files').append(el('div', 'note', note));
+    }
+    $('go').textContent = state.job ? 'Stop' : 'Read bills';
+    $('go').disabled = !state.job && !state.files.some((f) => f.state === 'waiting');
+    $('clear').hidden = !!state.job || !state.files.length;
+  }
+  $('drop').onclick = () => $('picker').click();
+  $('picker').onchange = () => { add([...$('picker').files]); $('picker').value = ''; };
+  addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
+  addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+  addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); if (state.config) add([...e.dataTransfer.files]); });
+  $('clear').onclick = () => {
+    if (!state.saved && !confirm('Remove all files and what was read from them?')) return;
+    state.files = []; state.rows = []; state.saved = true; say('message', ''); showFiles(); showSheet();
+  };
+
+  /* Reading */
+  async function run() {
+    const queue = state.files.filter((f) => f.state === 'waiting'), form = new FormData();
+    for (const f of queue) { form.append('files', f.file); f.what = 'Sending'; f.notes = []; }
+    state.job = { id: null, stopped: false }; const job = state.job; showFiles();
+    const taken = new Set();
+    try {
+      let view = await json('/api/v1/jobs', { method: 'POST', body: form });
+      job.id = view.id;
+      if (job.stopped) await stop(job);
+      for (let misses = 0; !job.stopped;) {
+        view.files.forEach((g, i) => {
+          const f = queue[i];
+          Object.assign(f, { state: g.state, done: g.done, pages: g.pages, notes: g.notices });
+          if (g.state === 'waiting') f.what = 'Waiting';
+          else if (g.state === 'reading') f.what = g.pages > 1 ? 'Reading, ' + g.done + ' of ' + g.pages + ' pages' : g.pages ? 'Reading' : g.message;
+          else if (g.state === 'error') { f.what = 'Could not be read'; f.notes = [g.message]; }
+          else {
+            f.what = (g.rows.length ? many(g.rows.length, 'bill') : 'No bill') + ', ' + many(g.pages, 'page') + ', ' + g.seconds + ' s';
+            if (!taken.has(i)) { taken.add(i); for (const row of g.rows) state.rows.push({ ...row, source: f, checked: false, use: true }); if (g.rows.length) { state.saved = false; showSheet(); } }
+          }
+        });
+        const left = queue.filter((f) => f.state === 'waiting' || f.state === 'reading').length;
+        say('message', left ? (queue.length - left) + ' of ' + queue.length + ' files read' : 'Finished ' + many(queue.length, 'file') + ', ' + many(queue.reduce((n, f) => n + f.pages, 0), 'page') + ' in ' + view.seconds + ' s');
+        showFiles();
+        if (view.state === 'done') break;
+        await new Promise((r) => setTimeout(r, 900));
+        try { view = await json('/api/v1/jobs/' + job.id); misses = 0; } catch (err) { if (err.status || ++misses > 5) throw err; }
+      }
+      if (job.id) call('/api/v1/jobs/' + job.id, { method: 'DELETE' }).catch(() => {});
+    } catch (err) { say('message', err.message, true); }
+    for (const f of queue) if (f.state === 'waiting' || f.state === 'reading') Object.assign(f, { state: 'waiting', what: size(f.file.size) });
+    if (job.stopped) say('message', 'Stopped');
+    state.job = null; showFiles(); await compare();
+  }
+  const stop = (job) => job.id && call('/api/v1/jobs/' + job.id, { method: 'DELETE' }).catch(() => {});
+  $('go').onclick = () => { if (state.job) { state.job.stopped = true; stop(state.job); } else run(); };
+
+  const plain = (r) => ({ file: r.file, pages: r.pages, kind: r.kind, values: r.values, levels: r.levels, notes: r.notes, items: r.items, authenticity: r.authenticity, sha256: r.sha256, confidence: r.confidence });
+  async function compare() {   // the same bill twice, over everything on the page
+    if (state.rows.length) {
+      const rows = state.rows;
+      const found = await json('/api/v1/compare', send('POST', rows.map(plain))).catch(() => null);
+      if (found) rows.forEach((r, i) => { r.authenticity = found[i]; });
+    }
+    showSheet();
+  }
+
+  /* The sheet: the same rules as engine/checks.py */
+  const isLine = (i) => state.config.item_fields.some((f) => i.values[f]);
+  function settle(row) {
+    const rank = { check: 0, read: 1, ok: 2 };
+    for (const f of state.config.item_fields) {
+      const found = row.items.filter((i) => i.values[f]).map((i) => i.levels[f] || 'read');
+      row.levels[f] = found.length ? found.reduce((x, y) => (rank[x] <= rank[y] ? x : y)) : 'empty';
+    }
+  }
+  function confidence(row) {
+    if (row.checked) return 1;
+    const s = state.config.scoring, expected = s.expected[row.kind] || []; let total = 0, weight = 0;
+    for (const [f, w] of Object.entries(s.weight)) {
+      const level = row.levels[f] || 'empty';
+      if (level === 'empty' && !expected.includes(f)) continue;
+      total += (level === 'empty' ? s.missing : s.score[level]) * w; weight += w;
+    }
+    return weight ? Math.round(total / weight * 100) / 100 : 0;
+  }
+  function addsUp(row) {
+    const v = row.values, base = amount(v.TaxableValue), total = amount(v.InvoiceTotal), slack = state.config.scoring.round_off;
+    if (base === null || total === null) return;
+    const tax = amount(v.TotalTaxAmount) || 0, off = amount(v.Discount) || 0;
+    if (Math.abs(base + tax - total) > slack && !(off && Math.abs(base - off + tax - total) <= slack)) return;
+    for (const f of ['TaxableValue', 'TotalTaxAmount', ...TAXES]) if (v[f]) { row.levels[f] = 'ok'; delete row.notes[f]; }
+  }
+  function linesAddUp(row) {
+    const v = row.values, total = amount(v.InvoiceTotal), slack = state.config.scoring.round_off, lines = row.items.filter(isLine), sums = lines.map((i) => amount(i.values.UnitAmount));
+    if (total === null || !lines.length || sums.includes(null)) return;
+    const sum = sums.reduce((x, y) => x + y, 0), tax = amount(v.TotalTaxAmount) || 0, off = amount(v.Discount) || 0, base = amount(v.TaxableValue);
+    if (![total, total - tax, total - tax + off, ...(base === null ? [] : [base, base + off])].some((t) => Math.abs(sum - t) <= slack)) return;
+    for (const i of lines) i.levels.UnitAmount = 'ok';
+    delete row.notes.UnitAmount;
+  }
+  function paint(row) {
+    settle(row);
+    row.trs.forEach((tr, n) => {
+      tr.className = (n === row.trs.length - 1 ? 'last ' : '') + (row.checked ? 'checked ' : '') + (row.use ? '' : 'skipped');
+      for (const td of tr.querySelectorAll('td[data-field]')) td.className = (WIDTH[td.dataset.field] || 's') + ' ' + (row.levels[td.dataset.field] || 'empty');
+      for (const td of tr.querySelectorAll('td[data-item]')) td.className = (WIDTH[td.dataset.item] || 's') + ' ' + (row.items[n].levels[td.dataset.item] || 'empty');
+    });
+    const head = row.trs[0], why = head.querySelector('.why'), verdict = row.authenticity, tone = TONE[verdict.status] || 'plain';
+    head.querySelector('.conf').textContent = Math.round(confidence(row) * 100) + '%';
+    head.querySelector('.mark').className = 'cell mark ' + tone; head.querySelector('.mark').title = verdict.reasons.join('\n');
+    const flag = head.querySelector('.flag'); flag.textContent = tone === 'odd' || tone === 'bad' ? verdict.status : ''; flag.className = 'flag small ' + tone; flag.title = verdict.reasons.join('\n');
+    why.replaceChildren();
+    if (tone !== 'plain') for (const reason of verdict.reasons) why.append(el('div', tone === 'good' ? 'muted' : tone, reason));
+    const fields = Object.keys(row.notes).filter((f) => row.notes[f] && row.levels[f] !== 'ok');
+    if (row.checked) why.append(el('div', 'muted', 'Checked by you.'));
+    else for (const f of fields) { const line = el('div', row.levels[f] === 'empty' ? 'muted' : ''); line.append(el('b', '', f + ': '), row.notes[f]); why.append(line); }
+    if (!why.childNodes.length) why.append(el('div', 'muted', 'Nothing flagged.'));
+    head.querySelector('.tick').setAttribute('aria-pressed', String(row.checked));
+  }
+  function count() {
+    const odd = state.rows.filter((r) => ['odd', 'bad'].includes(TONE[r.authenticity.status])).length;
+    $('count').textContent = many(state.rows.length, 'bill') + ', ' + many(state.rows.reduce((n, r) => n + r.items.length, 0), 'row') + (odd ? ', ' + odd + ' to look into for authenticity' : '');
+  }
+  function cell(row, item, name, label) {
+    const td = el('td'), of = item || row, input = el(LONG.includes(name) ? 'textarea' : 'input', 'cell');
+    td.dataset[item ? 'item' : 'field'] = name;
+    if (LONG.includes(name)) input.rows = 2;
+    input.value = of.values[name] || ''; input.setAttribute('aria-label', label);
+    if (!item) input.title = row.notes[name] || '';
+    input.oninput = () => {
+      of.values[name] = input.value.trim(); of.levels[name] = of.values[name] ? 'ok' : 'empty'; state.saved = false;
+      if (item) {
+        if (name === 'Discount') { row.values.Discount = row.items.reduce((sum, i) => sum + (amount(i.values.Discount) || 0), 0).toFixed(2); row.levels.Discount = 'ok'; delete row.notes.Discount; }
+        if (name === 'UnitAmount' || name === 'Discount') linesAddUp(row);
+      }
+      else {
+        delete row.notes[name]; input.title = '';
+        if (TAXES.includes(name)) {
+          const parts = TAXES.map((f) => row.values[f]).filter(Boolean).map(amount);
+          if (parts.length && !parts.includes(null)) {
+            row.values.TotalTaxAmount = parts.reduce((x, y) => x + y, 0).toFixed(2); row.levels.TotalTaxAmount = 'ok'; delete row.notes.TotalTaxAmount;
+            row.trs[0].querySelector('td[data-field=TotalTaxAmount] .cell').value = row.values.TotalTaxAmount;
+          }
+        }
+        if (SUM.includes(name)) { addsUp(row); linesAddUp(row); }
+      }
+      paint(row); count();
+    };
+    td.append(input); return td;
+  }
+  function pick(options, value, label, change) {
+    const select = el('select', 'cell'); select.setAttribute('aria-label', label);
+    for (const [v, name] of options) { const o = el('option', '', name); o.value = v; o.selected = v === value; select.append(o); }
+    select.onchange = () => { state.saved = false; change(select.value); };
+    return select;
+  }
+  function button(text, title, press, cls = 'mini') { const b = el('button', cls, text); b.type = 'button'; b.title = title; b.onclick = press; return b; }
+  function showSheet() {
+    $('result').hidden = $('export').hidden = !state.rows.length;
+    const body = $('grid').tBodies[0], ofLine = state.config.item_fields; body.replaceChildren();
+    state.rows.forEach((row, index) => {
+      if (!row.items.length) row.items = [{ values: {}, levels: {} }];
+      row.trs = row.items.map((item, n) => {
+        const tr = el('tr'), first = el('td', 'head');
+        if (!n) {
+          const label = el('label'), box = el('input'); box.type = 'checkbox'; box.checked = row.use; box.title = 'Put this bill in the sheet';
+          box.onchange = () => { row.use = box.checked; paint(row); };
+          label.append(box, button(row.file, 'Open ' + row.file, () => window.open(URL.createObjectURL(row.source.file), '_blank', 'noopener'), ''));
+          const last = row.pages[row.pages.length - 1];
+          first.append(label, el('span', 'flag small'), el('span', 'muted small', (row.pages.length > 1 ? 'pages ' + row.pages[0] + ' to ' + last : 'page ' + row.pages[0]) + (row.items.length > 1 ? ', ' + row.items.length + ' items' : '')));
+        }
+        tr.append(first);
+        for (const [title, name] of state.config.columns) {
+          if (name === 'file') continue;
+          const label = title + ', bill ' + (index + 1) + (row.items.length > 1 ? ', item ' + (n + 1) : '');
+          if (ofLine.includes(name) || (name === 'Discount' && row.items.some((i) => i.values.Discount))) { tr.append(cell(row, item, name, label)); continue; }
+          if (n) { tr.append(el('td')); continue; }
+          const td = el('td', 's');
+          if (name === 'confidence') td.className = 'conf';
+          else if (name === 'kind') td.append(pick([['invoice', 'Invoice'], ['receipt', 'Receipt'], ['payment', 'Payment']], row.kind, label, (v) => { row.kind = v; paint(row); }));
+          else if (name === 'Authenticity') {
+            td.className = 'm';
+            const mark = pick(state.config.statuses.map((s) => [s, s]), row.authenticity.status, label, (v) => { row.authenticity = { ...row.authenticity, status: v, by_hand: true, reasons: ['Set to ' + v + ' by a person.', ...row.authenticity.reasons.filter((r) => !/^Set to .* by a person\.$/.test(r))] }; paint(row); count(); });
+            mark.classList.add('mark'); td.append(mark);
+          } else { tr.append(cell(row, null, name, label)); continue; }
+          tr.append(td);
+        }
+        const why = el('td', 'why'), acts = el('td', 'acts');
+        if (!n) {
+          const tick = button('Checked', 'I have compared this with the bill', () => { row.checked = !row.checked; state.saved = false; paint(row); }); tick.classList.add('tick');
+          acts.append(tick, ' ', button('Add item', 'Add a row to this bill', () => { row.items.push({ values: {}, levels: {} }); state.saved = false; showSheet(); }), ' ',
+            button('Remove', 'Remove this bill', () => { state.rows = state.rows.filter((r) => r !== row); compare(); }));
+        } else acts.append(button('Remove item', 'Remove this row', () => { row.items.splice(n, 1); linesAddUp(row); state.saved = false; showSheet(); }));
+        if (!n) { why.rowSpan = row.items.length; tr.append(why); }
+        tr.append(acts); body.append(tr); return tr;
+      });
+      paint(row);
+    });
+    count();
+  }
+
+  /* Columns and templates */
+  const current = () => state.templates.find((t) => t.name === $('template').value);
+  function showTemplates(chosen) {
+    const select = $('template'); select.replaceChildren();
+    const standard = el('option', '', 'Standard sheet'); standard.value = ''; select.append(standard);
+    for (const t of state.templates) { const o = el('option', '', t.name + (t.workbook ? ' (Excel template)' : '')); o.value = t.name; select.append(o); }
+    select.value = chosen; fillEditor();
+  }
+  function fillEditor() {
+    const t = current(), c = state.config, all = [...c.columns, ...c.extra_columns];
+    state.edited = false;
+    if (t) {
+      state.layout = t.columns.map((x) => ({ ...x, on: true }));
+      if (!t.workbook) for (const [title, field] of all) if (!t.columns.some((x) => x.field === field)) state.layout.push({ title, field, on: false });
+    } else state.layout = all.map(([title, field], i) => ({ title, field, on: i < c.columns.length }));
+    $('by').value = t ? t.rows : 'lines'; $('name').value = t ? t.name : '';
+    for (const box of $('only').querySelectorAll('input')) box.checked = !!t && t.only.includes(box.value);
+    $('delete').hidden = !t; $('fixed').hidden = !!(t && t.workbook); $('name').disabled = !!(t && t.workbook);
+    showColumns();
+  }
+  function showColumns() {
+    const box = $('columns'), t = current(), c = state.config; box.replaceChildren();
+    const changed = () => { state.edited = true; };
+    state.layout.forEach((x, i) => {
+      const line = el('div', 'column' + (x.on ? '' : ' off'));
+      if (t && t.workbook) {
+        const name = el('span', 'key', x.title); name.title = x.title; name.style.width = '45%';
+        const select = pick([['', '(leave empty)'], ...[...c.columns, ...c.extra_columns].map(([title, f]) => [f, title])], x.field, 'What goes in ' + x.title, (v) => { x.field = v; changed(); });
+        select.className = 'field grow'; line.append(name, select); box.append(line); return;
+      }
+      const tick = el('input'), title = el('input', 'field'); tick.type = 'checkbox'; tick.checked = x.on; title.type = 'text'; title.value = x.title;
+      tick.setAttribute('aria-label', 'Include ' + x.title); title.setAttribute('aria-label', 'Heading of ' + (x.field || 'fixed column'));
+      tick.onchange = () => { x.on = tick.checked; line.classList.toggle('off', !x.on); changed(); }; title.oninput = () => { x.title = title.value; changed(); };
+      line.append(tick);
+      if ('value' in x) { const value = el('input', 'field'); value.type = 'text'; value.value = x.value; value.placeholder = 'Text for every row'; value.setAttribute('aria-label', 'Text of ' + x.title); value.oninput = () => { x.value = value.value; changed(); }; line.append(title, value); }
+      else { const name = el('span', 'key muted small', x.field === 'file' ? 'InvoiceFileName' : x.field === 'kind' ? 'DocumentType' : x.field); name.title = x.field; line.append(name, title); }
+      const move = (by) => { const to = i + by; if (to < 0 || to >= state.layout.length) return; state.layout.splice(to, 0, ...state.layout.splice(i, 1)); changed(); showColumns(); };
+      line.append(button('↑', 'Move earlier', () => move(-1)), button('↓', 'Move later', () => move(1)));
+      box.append(line);
+    });
+  }
+  const layout = () => ({
+    columns: state.layout.filter((x) => x.on).map(({ on, ...x }) => x), rows: $('by').value,
+    only: [...$('only').querySelectorAll('input:checked')].map((b) => b.value),
+  });
+  $('template').onchange = () => { fillEditor(); say('export-message', ''); };
+  $('by').onchange = () => { state.edited = true; }; $('only').onchange = () => { state.edited = true; };
+  $('edit').onclick = () => { $('editor').hidden = !$('editor').hidden; $('edit').textContent = $('editor').hidden ? 'Choose columns' : 'Hide columns'; };
+  $('fixed').onclick = () => { state.layout.unshift({ title: 'New column', value: '', on: true }); state.edited = true; showColumns(); $('columns').querySelector('input[type=text]').select(); };
+  $('save').onclick = async () => {
+    const name = $('name').value.trim(); if (!name) { say('export-message', 'Give the template a name first.', true); return; }
+    try { await json('/api/v1/templates/' + encodeURIComponent(name), send('PUT', layout())); state.templates = await json('/api/v1/templates'); showTemplates(name); say('export-message', 'Saved ' + name + '.'); }
+    catch (err) { say('export-message', err.message, true); }
+  };
+  $('delete').onclick = async () => {
+    const t = current(); if (!t || !confirm('Delete the template ' + t.name + '?')) return;
+    try { await json('/api/v1/templates/' + encodeURIComponent(t.name), { method: 'DELETE' }); state.templates = await json('/api/v1/templates'); showTemplates(''); say('export-message', 'Deleted.'); }
+    catch (err) { say('export-message', err.message, true); }
+  };
+  $('upload').onclick = () => $('book').click();
+  $('book').onchange = async () => {
+    const form = new FormData(); form.append('file', $('book').files[0]); $('book').value = '';
+    try {
+      const t = await json('/api/v1/templates/upload', { method: 'POST', body: form });
+      state.templates = await json('/api/v1/templates'); showTemplates(t.name); $('editor').hidden = false; $('edit').textContent = 'Hide columns';
+      const open = t.columns.filter((x) => !x.field).length;
+      say('export-message', many(t.columns.length - open, 'column') + ' of your template matched' + (open ? ', ' + open + ' left empty. Choose what goes in them below, then save.' : '.'));
+    } catch (err) { say('export-message', err.message, true); }
+  };
+
+  async function download(format) {
+    const chosen = state.rows.filter((r) => r.use);
+    if (!chosen.length) { say('export-message', 'Every bill is unticked.', true); return; }
+    const sure = (levels, yes) => yes ? Object.fromEntries(Object.entries(levels).map(([f, l]) => [f, l === 'check' ? 'ok' : l])) : levels;
+    const body = {
+      rows: chosen.map((r) => ({ ...plain(r), confidence: confidence(r), levels: sure(r.levels, r.checked), notes: r.checked ? {} : r.notes, items: r.items.map((i) => ({ values: i.values, levels: sure(i.levels, r.checked) })) })),
+      format, ...Object.fromEntries([...$('options').querySelectorAll('input')].map((b) => [b.id, b.checked])),
+    };
+    const t = current();
+    if (t && t.workbook && state.edited) { say('export-message', 'Save the changed template first.', true); return; }
+    if (state.edited) body.layout = layout(); else if (t) body.template = t.name;
+    say('export-message', 'Making the file');
+    try {
+      const res = await call('/api/v1/export', send('POST', body)), link = el('a');
+      link.download = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'invoices.' + format;
+      link.href = URL.createObjectURL(await res.blob()); document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      state.saved = true; say('export-message', 'Downloaded ' + link.download);
+    } catch (err) { say('export-message', err.message, true); }
+  }
+  $('xlsx').onclick = () => download('xlsx'); $('csv').onclick = () => download('csv');
+  addEventListener('beforeunload', (e) => { if (!state.saved || state.job) e.preventDefault(); });
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# Settings of the invoice API. Restart it after a change (./start.sh).
+
+# Our own company: the GSTIN on a bill is compared with these.
+company:
+  name: ""            # put the real values in config.local.yaml (not in git), a copy of this file
+  gstins: []          # e.g. ["29ABCDE1234F1Z5"]; the first is the one written by {{OurGSTIN}} in a template
+
+server:
+  host: 127.0.0.1       # this machine only. 0.0.0.0 opens it to the network: then set INVOICE_API_KEY in .env too
+  port: 8200
+  max_upload_mb: 25
+
+# The web app's running llama-server with Gemma 4 12B. ./start.sh --own starts a separate one on port 8110 instead.
+model:
+  url: http://127.0.0.1:8101
+  name: gemma4:12B
+  parallel: 4           # pages read at the same time, the same as `parallel` in models.ini
+  context: 16384        # the same as `ctx-size` in models.ini; the pages being read share it
+
+reading:
+  max_pages: 40
+  image_side: 1600
+  date_format: "%d-%b-%Y"
+  old_after_days: 400   # a bill older than this, or dated after today, is marked for checking
