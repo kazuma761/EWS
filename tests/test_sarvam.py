@@ -71,12 +71,12 @@ def test_a_value_found_in_the_text_is_no_longer_confirmed_once_translated():
 def test_when_sarvam_fails_the_text_stays_as_printed():
     bill = row()
     problem = asyncio.run(Sarvam("k", stand_in([], status=429)).translate(bill))
-    assert problem == "Sarvam: Quota exceeded" and bill["values"]["VendorName"] == NAME
+    assert problem == "Translation failed: Quota exceeded" and bill["values"]["VendorName"] == NAME
 
     def down(request):
         raise httpx.ConnectError("no route")
     bill = row()
-    assert "Can't reach Sarvam" in asyncio.run(Sarvam("k", httpx.MockTransport(down)).translate(bill))
+    assert "Can't reach the translation service" in asyncio.run(Sarvam("k", httpx.MockTransport(down)).translate(bill))
     assert bill["items"][0]["values"]["Description"] == LINE
 
 
@@ -90,6 +90,7 @@ def test_through_the_api_with_and_without_a_key(model, tmp_path, monkeypatch):
     sent = []
     translated, notices = bill_read(Sarvam("k", stand_in(sent)))
     assert translated["values"]["VendorName"] == "Shri Lakshmi Stores" and len(sent) == 3 and not notices
+    assert "Sarvam" not in str(translated) and "Translated from" in str(translated)  # the notes give the original, not the service
     kept, _ = bill_read(None)  # no key: no Sarvam
     assert kept["values"]["VendorName"] == NAME
     failed, notices = bill_read(Sarvam("k", stand_in([], status=429)))

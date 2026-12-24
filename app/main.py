@@ -38,7 +38,7 @@ from .errors import InvoiceError, ModelError, ModelUnavailable
 from .jobs import Jobs, new_files, read_all
 from .llama import Llama
 from .pipeline import InvoicePipeline
-from .sarvam import DETECTED, INDIAN, INDIAN_LANGUAGES, LANGUAGES, Sarvam, SarvamError
+from .sarvam import DETECTED, INDIAN_LANGUAGES, REGIONAL, LANGUAGES, Sarvam, SarvamError
 from .settings import Settings, load
 
 MEDIA = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv; charset=utf-8"}
@@ -73,7 +73,7 @@ class LayoutIn(BaseModel):
 
 class TranslateIn(BaseModel):
     texts: list[str] = Field(min_length=1, max_length=50, description="Up to 50 texts. The same text twice is translated once.")
-    source: str = Field("auto", description='The language they are in (hi-IN, ta-IN, ...), or "auto" to let Sarvam tell. "auto" '
+    source: str = Field("auto", description='The language they are in (hi-IN, ta-IN, ...), or "auto" to detect it. "auto" '
                         'knows Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu.')
     mode: Literal["translate", "spell"] = Field("translate", description='"spell": write a name in English letters instead '
                                                  'of translating its meaning. Only the 10 languages "auto" knows.')
@@ -219,10 +219,11 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
 
     @app.post("/api/v1/translate", dependencies=guard, tags=["translate"])
     async def translate(body: TranslateIn) -> dict[str, Any]:
-        """Text printed in an Indian language -> English, by Sarvam AI's cloud API (22 languages). Each text gets its own
-        result; one that fails has an `error` and does not stop the others. Texts go to Sarvam as they are."""
+        """Text printed in an Indian language -> English (22 languages). Each text gets its own result; one that fails has
+        an `error` and does not stop the others. Only a text in an Indian script goes to the cloud translation service:
+        any other comes back as it is."""
         if not sarvam:
-            raise HTTPException(503, "Translation needs a Sarvam key: put SARVAM_API_KEY in .env and start the service again.")
+            raise HTTPException(503, "Translation is turned off: no translation key is set on this server (see the README).")
         spell = body.mode == "spell"
         allowed = DETECTED if spell else INDIAN_LANGUAGES
         if body.source != "auto" and body.source not in allowed:
@@ -233,7 +234,7 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
             raise HTTPException(422, f"Text {too_long} is longer than {limit} characters.{hint}")
 
         async def one(text: str) -> dict[str, str]:
-            if not text.strip() or (body.source == "auto" and not INDIAN.search(text)):  # Sarvam's guess on plain English was Odia
+            if not REGIONAL.search(text):  # English, numbers, codes: nothing to translate, so nothing is sent
                 return {"english": text, "source": "", "language": "", "error": ""}
             try:
                 source = body.source

@@ -1,4 +1,5 @@
-"""POST /api/v1/translate: Indian-language text into English, the language told by Sarvam first, one result per text."""
+"""POST /api/v1/translate: Indian-language text into English, the language told first, one result per text; only
+Indian-script text is sent, and no answer names the service."""
 import json
 
 import httpx
@@ -47,9 +48,10 @@ def test_the_language_is_told_first_then_the_more_accurate_model_translates():
         urdu = c.post("/api/v1/translate", json={"texts": ["آج موسم اچھا ہے"], "source": "ur-IN"}).json()["results"][0]
         assert urdu["english"] == "The weather is good today." and urdu["language"] == "Urdu" and [p for p, _ in sent] == ["/translate"]
 
-        sent.clear()  # text with no Indian script comes back as it is, and is not sent
-        english = c.post("/api/v1/translate", json={"texts": ["Rice 5 kg"]}).json()["results"][0]
-        assert english["english"] == "Rice 5 kg" and english["source"] == "" and sent == []
+        sent.clear()  # text with no Indian script comes back as it is and is not sent, even with a language named
+        for source in ("auto", "hi-IN"):
+            english = c.post("/api/v1/translate", json={"texts": ["Rice 5 kg", "GSTIN 29ABCDE1234F1Z5", "₹ 340.00"], "source": source}).json()
+            assert [r["english"] for r in english["results"]] == ["Rice 5 kg", "GSTIN 29ABCDE1234F1Z5", "₹ 340.00"] and sent == []
 
 
 def test_spell_writes_a_name_in_english_letters():
@@ -65,7 +67,7 @@ def test_each_text_once_and_one_failure_does_not_stop_the_rest():
     with client(sent) as c:
         results = c.post("/api/v1/translate", json={"texts": ["गव्हाचे पीठ 10 किलो", "विफल", "गव्हाचे पीठ 10 किलो", ""]}).json()["results"]
     assert [r["english"] for r in results] == ["Wheat flour 10 kg", "", "Wheat flour 10 kg", ""]  # in the order sent
-    assert results[1]["error"] == "Sarvam: Quota exceeded" and results[0]["error"] == ""
+    assert results[1]["error"] == "Translation failed: Quota exceeded" and results[0]["error"] == ""
     assert sum(body["input"] == "गव्हाचे पीठ 10 किलो" for _, body in sent) == 2  # detected and translated once, for both
 
 
@@ -80,7 +82,7 @@ def test_wrong_requests_are_refused_with_the_reason():
         assert c.post("/api/v1/translate", json={"texts": ["क" * 3000], "source": "hi-IN"}).status_code == 422
     with TestClient(create_app(Settings(model_url="http://127.0.0.1:9"))) as c:  # no key, no Sarvam
         off = c.post("/api/v1/translate", json={"texts": ["नमस्ते"]})
-        assert off.status_code == 503 and "SARVAM_API_KEY" in off.text
+        assert off.status_code == 503 and "turned off" in off.text and "Sarvam" not in off.text
     with client([], api_key="secret") as c:  # the service's key guards it like every other route
         assert c.post("/api/v1/translate", json={"texts": ["Rice 5 kg"]}).status_code == 401
         assert c.post("/api/v1/translate", json={"texts": ["Rice 5 kg"]}, headers={"X-API-Key": "secret"}).status_code == 200

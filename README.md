@@ -113,7 +113,11 @@ Languages: `hi-IN` Hindi, `bn-IN` Bengali, `gu-IN` Gujarati, `kn-IN` Kannada, `m
   from "wheat flour 10 kg" in Marathi. Neither lost a number.
 - `auto` and `spell` know only the first 10 languages (Hindi to Telugu). For the other 12, name the language as `source`.
 - A text can be 1000 characters with `auto` or `spell`, 2000 when the `source` is named.
-- With `auto`, text with no Indian script (English, numbers) comes back as it is and is not sent. Each text has its own result: one that fails carries an `error`, and the
+- Only text in an Indian script is sent. English, numbers, GSTINs and amounts come back as they are, whatever the
+  `source`.
+- No answer, note or error names the translation service: a bill's note says "Translated from Kannada; on the bill:
+  …", an error "Translation failed: …".
+- Each text has its own result: one that fails carries an `error`, and the
   others are still translated.
 - The texts go to Sarvam as they are: send nothing that must stay on this machine.
 
