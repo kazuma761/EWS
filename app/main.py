@@ -6,6 +6,7 @@
   POST   /api/v1/jobs                files in -> a job id; they are read in the background
   GET    /api/v1/jobs/{id}           how far it is, and the bills read so far
   DELETE /api/v1/jobs/{id}           stop it
+  DELETE /api/v1/jobs/{id}/files/{n} stop reading one of its files; the others go on
   POST   /api/v1/compare             looks for the same bill twice in a list of rows
   POST   /api/v1/export              rows in -> xlsx or csv, by a saved or a given layout
   GET    /api/v1/templates           saved layouts;  PUT / DELETE /api/v1/templates/{name}
@@ -188,6 +189,11 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
     @app.delete("/api/v1/jobs/{job}", dependencies=guard, tags=["read"])
     async def stop(job: str) -> dict[str, bool]:
         return {"stopped": jobs.stop(job)}
+
+    @app.delete("/api/v1/jobs/{job}/files/{index}", dependencies=guard, tags=["read"])
+    async def remove_file(job: str, index: int) -> dict[str, bool]:
+        """Stops reading one file of a job (its place in the list sent, from 0). The other files go on."""
+        return {"removed": jobs.remove(job, index)}
 
     @app.post("/api/v1/compare", dependencies=guard, tags=["read"])
     async def compare(rows: list[Row]) -> list[dict[str, Any]]:

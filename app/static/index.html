@@ -201,17 +201,22 @@ td.conf{padding:7px 9px;font-weight:600;font-variant-numeric:tabular-nums}
       line.append(name);
       if (f.state === 'reading' && f.pages > 1) { const bar = el('progress'); bar.max = f.pages; bar.value = f.done; line.append(bar); }
       line.append(el('span', 'what', f.what));
-      if (!state.job) {
-        const x = el('button', 'mini', 'Remove'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + f.file.name);
-        x.onclick = () => { state.files = state.files.filter((o) => o !== f); state.rows = state.rows.filter((r) => r.source !== f); showFiles(); compare(); };
-        line.append(x);
-      }
+      const x = el('button', 'mini', 'Remove'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + f.file.name);
+      if (state.job && state.job.queue.includes(f) && (f.state === 'waiting' || f.state === 'reading')) x.title = 'Stop reading this file and remove it';
+      x.onclick = () => { drop(f); state.files = state.files.filter((o) => o !== f); state.rows = state.rows.filter((r) => r.source !== f); showFiles(); compare(); };
+      line.append(x);
       $('files').append(line);
       for (const note of f.notes) $('files').append(el('div', 'note', note));
     }
     $('go').textContent = state.job ? 'Stop' : 'Read bills';
     $('go').disabled = !state.job && !state.files.some((f) => f.state === 'waiting');
     $('clear').hidden = !state.files.length && !state.rows.length;  // also while reading: the way to start again
+  }
+  function drop(f) {   // a file of the batch being read: the service stops reading it, the other files go on
+    const job = state.job, at = job ? job.queue.indexOf(f) : -1;
+    if (at < 0) return;
+    f.removed = true;
+    if (job.id && (f.state === 'waiting' || f.state === 'reading')) call('/api/v1/jobs/' + job.id + '/files/' + at, { method: 'DELETE' }).catch(() => {});
   }
   $('drop').onclick = () => $('picker').click();
   $('picker').onchange = () => { add([...$('picker').files]); $('picker').value = ''; };
@@ -229,15 +234,17 @@ td.conf{padding:7px 9px;font-weight:600;font-variant-numeric:tabular-nums}
   async function run() {
     const queue = state.files.filter((f) => f.state === 'waiting'), form = new FormData();
     for (const f of queue) { form.append('files', f.file); f.what = 'Sending'; f.notes = []; }
-    state.job = { id: null, stopped: false }; const job = state.job; showFiles();
+    state.job = { id: null, stopped: false, queue }; const job = state.job; showFiles();
     const taken = new Set();
     try {
       let view = await json('/api/v1/jobs', { method: 'POST', body: form });
       job.id = view.id;
+      queue.forEach((f, i) => { if (f.removed) call('/api/v1/jobs/' + job.id + '/files/' + i, { method: 'DELETE' }).catch(() => {}); });  // removed while it was being sent
       if (job.stopped) await stop(job);
       for (let misses = 0; !job.stopped;) {
         view.files.forEach((g, i) => {
           const f = queue[i];
+          if (f.removed) return;
           Object.assign(f, { state: g.state, done: g.done, pages: g.pages, notes: g.notices });
           if (g.state === 'waiting') f.what = 'Waiting';
           else if (g.state === 'reading') f.what = g.pages > 1 ? 'Reading, ' + g.done + ' of ' + g.pages + ' pages' : g.pages ? 'Reading' : g.message;
@@ -247,8 +254,8 @@ td.conf{padding:7px 9px;font-weight:600;font-variant-numeric:tabular-nums}
             if (!taken.has(i)) { taken.add(i); for (const row of g.rows) state.rows.push({ ...row, source: f, checked: false, use: true }); if (g.rows.length) { state.saved = false; showSheet(); } }
           }
         });
-        const left = queue.filter((f) => f.state === 'waiting' || f.state === 'reading').length;
-        say('message', left ? (queue.length - left) + ' of ' + queue.length + ' files read' : 'Finished ' + many(queue.length, 'file') + ', ' + many(queue.reduce((n, f) => n + f.pages, 0), 'page') + ' in ' + view.seconds + ' s');
+        const kept = queue.filter((f) => !f.removed), left = kept.filter((f) => f.state === 'waiting' || f.state === 'reading').length;
+        say('message', left ? (kept.length - left) + ' of ' + kept.length + ' files read' : 'Finished ' + many(kept.length, 'file') + ', ' + many(kept.reduce((n, f) => n + f.pages, 0), 'page') + ' in ' + view.seconds + ' s');
         showFiles();
         if (view.state === 'done') break;
         await new Promise((r) => setTimeout(r, 900));

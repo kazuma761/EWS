@@ -127,6 +127,24 @@ def test_jobs(client):
     assert client.get(f"/api/v1/jobs/{job['id']}").status_code == 404
 
 
+
+def test_one_file_can_be_removed_while_it_is_read(client):
+    fake.state.pause = 1.5
+    files = [("files", (name, make.pdf([make.lines(number=name)] * pages))) for name, pages in (("BIG-24", 3), ("SMALL-1", 1))]
+    job = client.post("/api/v1/jobs", files=files).json()
+    while (view := client.get(f"/api/v1/jobs/{job['id']}").json())["files"][0]["state"] != "reading":
+        time.sleep(0.02)
+    assert client.delete(f"/api/v1/jobs/{job['id']}/files/0").json() == {"removed": True}
+    while (view := client.get(f"/api/v1/jobs/{job['id']}").json())["state"] != "done":
+        time.sleep(0.05)
+    big, small = view["files"]
+    assert big["state"] == "removed" and big["rows"] == []  # stopped, and nothing of it comes back later
+    assert small["state"] == "done" and small["rows"][0]["values"]["InvoiceId"] == "SMALL-1"  # the other file went on
+    assert client.delete(f"/api/v1/jobs/{job['id']}/files/1").json() == {"removed": True}  # already read: left as it is
+    assert client.get(f"/api/v1/jobs/{job['id']}").json()["files"][1]["state"] == "done"
+    assert client.delete(f"/api/v1/jobs/{job['id']}/files/7").json() == {"removed": False}
+    assert client.delete("/api/v1/jobs/no-such-job/files/0").json() == {"removed": False}
+
 def test_model_down_and_key(tmp_path):
     with TestClient(create_app(Settings(model_url="http://127.0.0.1:9", data_dir=tmp_path, api_key="k"))) as c:
         assert c.get("/health").json()["ok"] is False
