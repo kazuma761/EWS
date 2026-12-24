@@ -15,6 +15,7 @@ There is a page to drop files on, and an API for everything the page does.
 1. [Start it](#start-it)
 2. [Use the page](#use-the-page)
 3. [Indian languages](#indian-languages)
+   - [Translation API](#translation-api): Indian-language text into English, for any other program
 4. [How a bill is checked](#how-a-bill-is-checked)
 5. [The Authenticity column](#the-authenticity-column)
 6. [Your own sheet](#your-own-sheet)
@@ -81,6 +82,40 @@ The scripts it handles are Hindi, Marathi, Bengali, Gujarati, Punjabi, Odia, Tam
 | **The text as printed** | kept in the cell's note and on the "what to check" sheet. A translated value counts as read, not confirmed |
 | **Digits** in an Indian script ("೨,೯೫೦") | turned into 0-9 on this machine, with or without a key |
 | **If Sarvam fails** (no network, quota used up) | the text stays as printed, and the file's notices say why |
+
+## Translation API
+
+`POST /api/v1/translate` puts text printed in an Indian language (on a regional bill, say) into English, with the same
+Sarvam key. Without `SARVAM_API_KEY` it answers 503.
+
+```bash
+curl -H 'Content-Type: application/json' -d '{"texts": ["गव्हाचे पीठ 10 किलो"]}' http://127.0.0.1:8200/api/v1/translate
+```
+
+```json
+{"mode": "translate",
+ "results": [{"text": "गव्हाचे पीठ 10 किलो", "english": "Wheat flour 10 kg", "source": "mr-IN", "language": "Marathi", "error": ""}]}
+```
+
+| Field | |
+|---|---|
+| `texts` | 1 to 50 texts. The same text twice is sent once |
+| `source` | the language they are in, or `auto` (default) to let Sarvam tell |
+| `mode` | `translate` (default), or `spell` to write a name in English letters instead of translating its meaning |
+
+Languages: `hi-IN` Hindi, `bn-IN` Bengali, `gu-IN` Gujarati, `kn-IN` Kannada, `ml-IN` Malayalam, `mr-IN` Marathi,
+`od-IN` Odia, `pa-IN` Punjabi, `ta-IN` Tamil, `te-IN` Telugu, and `as-IN` Assamese, `brx-IN` Bodo, `doi-IN` Dogri,
+`kok-IN` Konkani, `ks-IN` Kashmiri, `mai-IN` Maithili, `mni-IN` Manipuri, `ne-IN` Nepali, `sa-IN` Sanskrit,
+`sat-IN` Santali, `sd-IN` Sindhi, `ur-IN` Urdu.
+
+- With `auto`, Sarvam tells the language first, then `sarvam-translate:v1` translates it. On 25 made-up bill lines in
+  11 languages it had the meaning of every line right; `mayura:v1` (which detects the language itself) dropped "wheat"
+  from "wheat flour 10 kg" in Marathi. Neither lost a number.
+- `auto` and `spell` know only the first 10 languages (Hindi to Telugu). For the other 12, name the language as `source`.
+- A text can be 1000 characters with `auto` or `spell`, 2000 when the `source` is named.
+- With `auto`, text with no Indian script (English, numbers) comes back as it is and is not sent. Each text has its own result: one that fails carries an `error`, and the
+  others are still translated.
+- The texts go to Sarvam as they are: send nothing that must stay on this machine.
 
 ## How a bill is checked
 
@@ -184,6 +219,7 @@ curl -F files=@bill1.pdf -F format=xlsx -F template="Claim form" -o bills.xlsx h
 | `GET /api/v1/templates` | the saved templates |
 | `PUT` and `DELETE /api/v1/templates/{name}`, `POST /api/v1/templates/upload` | save, delete, or upload your own .xlsx |
 | `POST /api/v1/compare` | finds the same bill twice in a list of rows |
+| `POST /api/v1/translate` | Indian-language text into English (see [Translation API](#translation-api)) |
 | `GET /health` | is it up, and does the model answer |
 | `GET /api/v1/config` | the columns and settings the page uses |
 

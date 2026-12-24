@@ -21,10 +21,14 @@ INDIAN = re.compile(r"[\u0900-\u0D7F]")  # Devanagari to Malayalam: the scripts 
 NAMES = ("VendorName", "CustomerName", "VendorAddressRecipient", "BillingAddressRecipient")  # spelled, not translated
 TEXTS = ("VendorAddress", "BillingAddress")  # translated, like each item's Description
 MAX_INPUT = 1000  # characters mayura:v1 takes at once
-LANGUAGES = {
-    "hi-IN": "Hindi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam",
+LANGUAGES = {  # English and the 22 languages of India's constitution: what Sarvam translates
+    "en-IN": "English", "hi-IN": "Hindi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam",
     "mr-IN": "Marathi", "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil", "te-IN": "Telugu",
+    "as-IN": "Assamese", "brx-IN": "Bodo", "doi-IN": "Dogri", "kok-IN": "Konkani", "ks-IN": "Kashmiri", "mai-IN": "Maithili",
+    "mni-IN": "Manipuri", "ne-IN": "Nepali", "sa-IN": "Sanskrit", "sat-IN": "Santali", "sd-IN": "Sindhi", "ur-IN": "Urdu",
 }
+INDIAN_LANGUAGES = tuple(LANGUAGES)[1:]
+DETECTED = tuple(LANGUAGES)[1:11]  # the Indian languages Sarvam can tell by itself, and the only ones it spells
 
 
 class SarvamError(Exception):
@@ -44,11 +48,28 @@ class Sarvam:
         self._gate = asyncio.Semaphore(4)
 
     async def english(self, text: str, name: bool) -> tuple[str, str]:
-        """-> (the text in English, the language it was in)."""
-        route, field = ("/transliterate", "transliterated_text") if name else ("/translate", "translated_text")
-        body: dict[str, Any] = {"input": text, "source_language_code": "auto", "target_language_code": "en-IN"}
-        if not name:
-            body |= {"model": "mayura:v1", "mode": "formal"}  # mayura is the model that detects the language itself
+        """A value of a bill -> (the value in English, the name of the language it was in)."""
+        english, code = await self.convert(text, spell=name)
+        return english, LANGUAGES.get(code, "an Indian language")
+
+    async def convert(self, text: str, source: str = "auto", spell: bool = False) -> tuple[str, str]:
+        """Indian-language `text` -> (it in English, the code of the language it was in). `spell` writes a name in English
+        letters instead of translating it. `source` "auto": mayura:v1 tells the language itself; a named source goes to
+        sarvam-translate:v1, which had every one of 25 made-up bill lines right where mayura dropped a word of one."""
+        if spell:
+            data = await self._ask("/transliterate", {"input": text, "source_language_code": source, "target_language_code": "en-IN"})
+            return _result(data, "transliterated_text"), data.get("source_language_code") or source
+        model = {"model": "mayura:v1", "mode": "formal"} if source == "auto" else {"model": "sarvam-translate:v1"}
+        data = await self._ask("/translate", {"input": text, "source_language_code": source, "target_language_code": "en-IN", **model})
+        return _result(data, "translated_text"), data.get("source_language_code") or source
+
+    async def detect(self, text: str) -> str:
+        code = (await self._ask("/text-lid", {"input": text})).get("language_code")
+        if code not in LANGUAGES:
+            raise SarvamError("Sarvam could not tell the language of this text: name it as the source.")
+        return code
+
+    async def _ask(self, route: str, body: dict[str, Any]) -> dict[str, Any]:
         try:
             async with self._gate:
                 answer = await self._http.post(route, json=body)
@@ -56,11 +77,7 @@ class Sarvam:
             raise SarvamError(f"Can't reach Sarvam ({type(exc).__name__}).") from exc
         if answer.status_code >= 400:
             raise SarvamError(_message(answer))
-        data = answer.json()
-        english = str(data.get(field) or "").strip()
-        if not english:
-            raise SarvamError("Sarvam answered without a translation.")
-        return english, LANGUAGES.get(data.get("source_language_code"), "an Indian language")
+        return answer.json()
 
     async def translate(self, row: dict[str, Any]) -> str:
         """Puts English in place of each Indian-script value of one bill. -> what went wrong, or "" when nothing did.
@@ -102,6 +119,13 @@ class Sarvam:
 
     async def close(self) -> None:
         await self._http.aclose()
+
+
+def _result(data: dict[str, Any], field: str) -> str:
+    text = str(data.get(field) or "").strip()
+    if not text:
+        raise SarvamError("Sarvam answered without a translation.")
+    return text
 
 
 def _message(answer: httpx.Response) -> str:

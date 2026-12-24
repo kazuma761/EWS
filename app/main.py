@@ -11,6 +11,7 @@
   POST   /api/v1/export              rows in -> xlsx or csv, by a saved or a given layout
   GET    /api/v1/templates           saved layouts;  PUT / DELETE /api/v1/templates/{name}
   POST   /api/v1/templates/upload    your own .xlsx as a layout
+  POST   /api/v1/translate           text in an Indian language -> English (Sarvam; 22 languages)
 
 Bills are read in memory and forgotten. Only templates are written to disk (data/templates).
 """
@@ -37,7 +38,7 @@ from .errors import InvoiceError, ModelError, ModelUnavailable
 from .jobs import Jobs, new_files, read_all
 from .llama import Llama
 from .pipeline import InvoicePipeline
-from .sarvam import Sarvam
+from .sarvam import DETECTED, INDIAN, INDIAN_LANGUAGES, LANGUAGES, Sarvam, SarvamError
 from .settings import Settings, load
 
 MEDIA = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv; charset=utf-8"}
@@ -68,6 +69,14 @@ class LayoutIn(BaseModel):
     columns: list[dict[str, str]] = Field(max_length=200, description='In the order of the sheet: {"title": "Bill No", "field": "InvoiceId"} or, for a fixed text, {"title": "Branch", "value": "Bengaluru"}')
     rows: Literal["lines", "bills"] = Field("lines", description="A row for each line of a bill, or one for each bill")
     only: list[str] = Field(default_factory=list, description="Keep only bills with one of these Authenticity values; empty: all")
+
+
+class TranslateIn(BaseModel):
+    texts: list[str] = Field(min_length=1, max_length=50, description="Up to 50 texts. The same text twice is translated once.")
+    source: str = Field("auto", description='The language they are in (hi-IN, ta-IN, ...), or "auto" to let Sarvam tell. "auto" '
+                        'knows Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu.')
+    mode: Literal["translate", "spell"] = Field("translate", description='"spell": write a name in English letters instead '
+                                                 'of translating its meaning. Only the 10 languages "auto" knows.')
 
 
 class ExportRequest(BaseModel):
@@ -207,6 +216,39 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
         options = Options(body.repeat_details, body.repeat_totals, body.checks, body.summary, body.totals)
         layout = sheets.Layout("", **body.layout.model_dump()) if body.layout else None
         return await asyncio.to_thread(sheet, [row.model_dump() for row in body.rows], body.format, body.template, layout, options)
+
+    @app.post("/api/v1/translate", dependencies=guard, tags=["translate"])
+    async def translate(body: TranslateIn) -> dict[str, Any]:
+        """Text printed in an Indian language -> English, by Sarvam AI's cloud API (22 languages). Each text gets its own
+        result; one that fails has an `error` and does not stop the others. Texts go to Sarvam as they are."""
+        if not sarvam:
+            raise HTTPException(503, "Translation needs a Sarvam key: put SARVAM_API_KEY in .env and start the service again.")
+        spell = body.mode == "spell"
+        allowed = DETECTED if spell else INDIAN_LANGUAGES
+        if body.source != "auto" and body.source not in allowed:
+            raise HTTPException(422, f"Unknown source language {body.source!r}" + (" for spelling" if spell else "") + f". Use auto or one of: {', '.join(allowed)}.")
+        limit = 2000 if body.source != "auto" and not spell else 1000  # Sarvam's own limits
+        if too_long := next((n for n, text in enumerate(body.texts, 1) if len(text) > limit), None):
+            hint = " Name its language as the source to send up to 2000." if limit == 1000 and not spell else ""
+            raise HTTPException(422, f"Text {too_long} is longer than {limit} characters.{hint}")
+
+        async def one(text: str) -> dict[str, str]:
+            if not text.strip() or (body.source == "auto" and not INDIAN.search(text)):  # Sarvam's guess on plain English was Odia
+                return {"english": text, "source": "", "language": "", "error": ""}
+            try:
+                source = body.source
+                if source == "auto" and not spell:
+                    source = await sarvam.detect(text)  # then sarvam-translate:v1, the more accurate model
+                if source == "en-IN":
+                    return {"english": text, "source": source, "language": "English", "error": ""}
+                english, code = await sarvam.convert(text, source, spell)
+                return {"english": english, "source": code, "language": LANGUAGES.get(code, code), "error": ""}
+            except SarvamError as exc:
+                return {"english": "", "source": "", "language": "", "error": str(exc)}
+
+        unique = list(dict.fromkeys(body.texts))
+        answers = dict(zip(unique, await asyncio.gather(*(one(text) for text in unique))))
+        return {"mode": body.mode, "results": [{"text": text, **answers[text]} for text in body.texts]}
 
     @app.get("/api/v1/templates", dependencies=guard, tags=["export"])
     async def templates() -> list[dict[str, Any]]:
