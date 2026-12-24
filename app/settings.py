@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import secrets
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -66,3 +68,9 @@ def load(path: Path | None = None) -> Settings:
         old_after_days=int(reading.get("old_after_days") or default.old_after_days),
         data_dir=Path(env.get("INVOICE_DATA") or default.data_dir),
     )
+
+
+def key_matches(headers: Mapping[str, str], key: str) -> bool:
+    """The key sent as X-API-Key, or as Authorization: Bearer, compared in constant time. For the API and the keeper."""
+    given = headers.get("x-api-key") or headers.get("authorization", "").removeprefix("Bearer ")
+    return secrets.compare_digest(given.encode(), key.encode())

@@ -13,6 +13,7 @@ There is a page to drop files on, and an API for everything the page does.
 ## Contents
 
 1. [Start it](#start-it)
+   - [Keep it running](#keep-it-running): restarts by itself; start, stop and restart it from another program
 2. [Use the page](#use-the-page)
 3. [Indian languages](#indian-languages)
 4. [How a bill is checked](#how-a-bill-is-checked)
@@ -46,6 +47,55 @@ copy `env.example` to `.env` and put `LLAMACPP_API_KEY` there.
 
 **Once, on a new machine:** copy `config.yaml` to `config.local.yaml` and fill in your company name and GSTINs.
 `config.local.yaml` is used instead of `config.yaml` when it exists, and git leaves it out, so they stay private.
+
+## Keep it running
+
+The **keeper** runs the invoice API and keeps it running. Every 15 s it checks `/health` and restarts the API when its
+process has ended, or when it did not answer 3 checks in a row (5 s each: it hung). It also lets other programs start,
+stop and restart the API, on the next port (8201).
+
+Install it once. It becomes a systemd user service: it starts with the machine, and is itself started again if it ever
+ends. No admin rights are needed. It needs `INVOICE_API_KEY` in `.env` first (see below).
+
+```bash
+deploy/install-keeper.sh          # or --own: the API with its own model server (./start.sh --own)
+```
+
+| Route (port 8201) | What it does | Answer |
+|---|---|---|
+| `GET /status` | up or down, since when, restarts, the last problem and what to do | always 200 |
+| `POST /start` | starts the API and waits until it answers | 200 running; 503 with `problem` and `fix` |
+| `POST /stop` | stops it. It stays stopped, also after a reboot, until `/start` | 200 |
+| `POST /restart` | stops it and starts it again | 200 running; 503 with `problem` and `fix` |
+
+```bash
+curl -H "X-API-Key: $INVOICE_API_KEY" http://127.0.0.1:8201/status
+curl -H "X-API-Key: $INVOICE_API_KEY" -X POST http://127.0.0.1:8201/restart
+```
+
+```json
+{"state": "running", "up": true, "model": "ready", "pid": 50948, "api": "http://127.0.0.1:8200",
+ "since": "2026-12-24T16:07:47", "restarts": 1, "last_restart": {"at": "2026-12-24T16:07:46", "reason": "The API process ended."},
+ "problem": "", "fix": "", "log": []}
+```
+
+| `state` | Meaning | What happens |
+|---|---|---|
+| running | the API answers | if the model does not answer it, `problem` and `fix` say so; the API is not restarted for that |
+| starting | `start.sh` is running | |
+| waiting | the model server is down, so the API cannot start | tried again every 15 s; it starts by itself once the model answers |
+| down | the API did not start | tried again every 15 s |
+| failing | it stopped working 5 times in 10 minutes | no more restarts: read `problem`, `fix` and `log` (the API's last 20 lines), then `POST /start` |
+| stopped | asked to stop (`POST /stop`, or `./stop.sh`) | stays stopped until `POST /start` or `./start.sh` |
+
+- The keeper never starts or stops the web app's llama-server: it is shared with the web app and holds the GPU. When
+  it is down, `/status` says so and what to do.
+- Every start, stop and restart is written to `keeper.log` (and to `journalctl --user -u invoice-keeper`).
+- The keeper always asks for `INVOICE_API_KEY`, as `X-API-Key` (or `Authorization: Bearer`), also on this machine, and
+  will not start without it: otherwise any user of this machine, or a web page open in a browser here, could stop the
+  API. With `server.host: 0.0.0.0` it listens on the network as well.
+- `./start.sh` and `./stop.sh` still work, and the keeper respects them. `systemctl --user stop invoice-keeper` stops
+  the keeper and the API it started. `deploy/install-keeper.sh --remove` removes it.
 
 ## Use the page
 
@@ -224,6 +274,8 @@ then send the key as the `X-API-Key` header. The service refuses to start on the
 | `app/main.py` | the routes |
 | `app/pipeline.py` | a file in, its bills out: pages to the model, checks, merging pages, Authenticity, translation |
 | `app/jobs.py` | reading in the background, and stopping a job or one of its files |
+| `app/keeper.py` | the keeper: restarts the API when it ends or hangs; `/status`, `/start`, `/stop`, `/restart` |
+| `deploy/install-keeper.sh` | installs the keeper as a systemd user service |
 | `app/llama.py` | the calls to the model server, and the queue that shares it fairly between files |
 | `app/engine/reader.py` | a file into pages: text and a picture of each |
 | `app/engine/prompts.py` | what the model is told, and the JSON it must answer in |
