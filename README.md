@@ -278,6 +278,9 @@ Callers send the key as the `X-API-Key` header, as on this machine.
 | `LLAMACPP_URL`, `INVOICE_PARALLEL`, `INVOICE_CONTEXT`, `INVOICE_IMAGE_SIDE` | override the model and reading settings |
 | `INVOICE_DATA` | where saved templates go (default `data/`) |
 
+**Watching it:** [monitoring/](monitoring/README.md) is one page with every call and who made it, uptime, logins,
+processor, memory, graphics card and errors.
+
 ## Where the code is
 
 | File | What it does |

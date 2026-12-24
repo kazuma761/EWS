@@ -1,0 +1,98 @@
+// What is collected, and where it goes. Numbers go to Prometheus, logs to Loki.
+
+prometheus.remote_write "store" {
+  endpoint {
+    url = "http://127.0.0.1:9091/api/v1/write"
+  }
+}
+
+loki.write "store" {
+  endpoint {
+    url = "http://127.0.0.1:3110/loki/api/v1/push"
+  }
+}
+
+// This machine: processor, memory, network, and since when it runs
+prometheus.exporter.unix "machine" {
+  set_collectors = ["cpu", "loadavg", "meminfo", "netdev", "pressure", "stat", "time", "uname", "vmstat"]
+
+  netdev {
+    device_exclude = "^(lo|veth.*|br-.*|docker.*)$"
+  }
+}
+
+// Does it answer? The API says 503 when only the model is down, so that still counts as an answer.
+prometheus.exporter.blackbox "answers" {
+  config = "{ modules: { answers: { prober: http, timeout: 5s, http: { valid_status_codes: [200, 503] } }, ready: { prober: http, timeout: 5s } } }"
+
+  target {
+    name    = "invoice-api"
+    address = sys.env("INVOICE_URL") + "/health"
+    module  = "answers"
+    labels  = {"service" = "invoice-api"}
+  }
+
+  target {
+    name    = "model-server"
+    address = sys.env("MODEL_URL") + "/health"
+    module  = "ready"
+    labels  = {"service" = "model-server"}
+  }
+}
+
+prometheus.scrape "machine" {
+  targets         = prometheus.exporter.unix.machine.targets
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.store.receiver]
+}
+
+prometheus.scrape "answers" {
+  targets         = prometheus.exporter.blackbox.answers.targets
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.store.receiver]
+}
+
+prometheus.scrape "gpu" {
+  targets         = [{"__address__" = "127.0.0.1:9835", "job" = "gpu"}]
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.store.receiver]
+}
+
+// The model server's log, and no other container's. It has times and token counts, not the text of the bills.
+discovery.docker "model" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "name"
+    values = ["^/(llama-server-webui|invoice-model)$"]
+  }
+}
+
+loki.source.docker "model" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.docker.model.targets
+  labels     = {"service" = "model-server"}
+  forward_to = [loki.write.store.receiver]
+}
+
+// The invoice API's log: a line for each call, with who made it
+loki.source.file "api" {
+  targets    = [{"__path__" = "/invoice-api/invoice-api.log", "service" = "invoice-api"}]
+  forward_to = [loki.write.store.receiver]
+}
+
+// The kernel's messages: out of memory, graphics card errors
+loki.source.journal "kernel" {
+  path       = "/run/log/journal"
+  matches    = "_TRANSPORT=kernel"
+  labels     = {"service" = "kernel"}
+  forward_to = [loki.write.store.receiver]
+}
+
+// Who logged in to this machine, and who tried. Kept here, because the machine's own journal can be overwritten in hours.
+loki.source.journal "logins" {
+  path       = "/run/log/journal"
+  matches    = "SYSLOG_IDENTIFIER=sshd-session"
+  labels     = {"service" = "logins"}
+  forward_to = [loki.write.store.receiver]
+}
