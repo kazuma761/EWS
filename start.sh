@@ -21,6 +21,12 @@ if ! cmp -s requirements.txt .venv/installed.txt; then
   cp requirements.txt .venv/installed.txt
 fi
 
+if [ -z "${INVOICE_API_KEY:-}" ] && ! grep -qs '^INVOICE_API_KEY=.' .env; then  # every caller needs it, also here
+  [ -s .env ] && [ -n "$(tail -c1 .env)" ] && echo >> .env
+  (umask 077 && echo "INVOICE_API_KEY=$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env)
+  echo "Made a key for the API: INVOICE_API_KEY in .env. Callers send it as the X-API-Key header; the page asks for it once."
+fi
+[ -f .env ] && chmod 600 .env
 if [ "${1:-}" = "--own" ]; then
   export LLAMACPP_URL="${LLAMACPP_URL:-http://127.0.0.1:8110}" INVOICE_CONTEXT=40960 INVOICE_IMAGE_SIDE="${INVOICE_IMAGE_SIDE:-1880}"
 elif [ -z "${LLAMACPP_API_KEY:-}" ] && ! grep -qs '^LLAMACPP_API_KEY=.' .env && [ -r ../backend/.env ]; then

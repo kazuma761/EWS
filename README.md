@@ -34,6 +34,10 @@ Then open http://127.0.0.1:8200. `./stop.sh` turns it off. The log is `invoice-a
 
 The first start puts the Python packages in `.venv`. It needs Python 3.11 or newer.
 
+**The key.** Every caller needs the API's key, also on this machine. The first `./start.sh` makes one, as
+`INVOICE_API_KEY` in `.env` (readable by this user only). Callers send it as the `X-API-Key` header; the page asks
+for it once per browser session.
+
 **Which model it uses:**
 
 | Command | Model | GPU memory |
@@ -187,8 +191,9 @@ curl -F files=@bill1.pdf -F format=xlsx -F template="Claim form" -o bills.xlsx h
 | `GET /health` | is it up, and does the model answer |
 | `GET /api/v1/config` | the columns and settings the page uses |
 
-**From other machines:** set `INVOICE_API_KEY` in `.env` and `server.host: 0.0.0.0` in `config.local.yaml`. Callers
-then send the key as the `X-API-Key` header. The service refuses to start on the network without a key.
+**From other machines:** set `server.host: 0.0.0.0` in `config.local.yaml`, start again, and open the port in the
+firewall (once, needs an admin): `sudo firewall-cmd --permanent --add-port=8200/tcp && sudo firewall-cmd --reload`.
+Callers send the key as the `X-API-Key` header, as on this machine.
 
 ## Settings
 
@@ -212,7 +217,7 @@ then send the key as the `X-API-Key` header. The service refuses to start on the
 |---|---|
 | `LLAMACPP_API_KEY` | the model server's key |
 | `SARVAM_API_KEY` | turns on Indian-language translation |
-| `INVOICE_API_KEY` | asked of every caller when set; needed to open the service to the network |
+| `INVOICE_API_KEY` | asked of every caller; the service does not start without it. The first `./start.sh` makes one |
 | `INVOICE_HOST`, `INVOICE_PORT` | override `server.host` and `server.port` |
 | `LLAMACPP_URL`, `INVOICE_PARALLEL`, `INVOICE_CONTEXT`, `INVOICE_IMAGE_SIDE` | override the model and reading settings |
 | `INVOICE_DATA` | where saved templates go (default `data/`) |
