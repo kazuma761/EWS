@@ -15,10 +15,11 @@ from typing import Any
 
 from . import authenticity
 from .engine import prompts
-from .engine.checks import clean, merge, parse_date, score
+from .engine.checks import _plain, clean, merge, parse_date, score
 from .engine.reader import read_file
 from .errors import InvoiceError, ModelError, ModelUnavailable
 from .llama import Llama
+from .sarvam import Sarvam
 from .settings import Settings
 
 MAX_ANSWER_TOKENS = 6000  # a page with many lines needs a few thousand; beyond this it is a runaway answer
@@ -40,8 +41,8 @@ class _Stopped(Exception):
 
 
 class InvoicePipeline:
-    def __init__(self, llama: Llama, settings: Settings):
-        self.llama, self.settings = llama, settings
+    def __init__(self, llama: Llama, settings: Settings, sarvam: Sarvam | None = None):
+        self.llama, self.settings, self.sarvam = llama, settings, sarvam
         self._inspecting = asyncio.Semaphore(2)
         self._opening = asyncio.Semaphore(2)  # opening and drawing pages is work for the CPU: two files at a time
         self._known: OrderedDict[str, asyncio.Future] = OrderedDict()
@@ -144,21 +145,40 @@ class InvoicePipeline:
                 if other["pages"][0] in row["pages"]:
                     words.update(other["said"])  # the amount in words is on the last page
             self._date_gap(row)
+            self._own_company(row)
             row["sha256"] = evidence.sha256
             row["authenticity"] = authenticity.judge(row, evidence, words)
 
+        untranslated = ""
+        if self.sarvam and merged:  # last, so that every check above was made on the text as printed
+            untranslated = next((p for p in await asyncio.gather(*(self.sarvam.translate(row) for row in merged)) if p), "")
+
         notices = list(file.notes)
+        if untranslated:
+            notices.append(f"Some Indian-language text was left as printed: {untranslated}")
         if lost:
             notices.append(f"{_list([n for n, _ in lost])} could not be read: {lost[0][1]}")
         if failed:
             notices.append(f"{_list(failed)}: the model's answer could not be used. Try the file again.")
         if not merged and not failed and not lost:
             notices.append("No invoice, bill or receipt was found in this file.")
-        return {"pages": count, "rows": merged, "notices": notices, "seconds": seconds}, not lost and not failed
+        return {"pages": count, "rows": merged, "notices": notices, "seconds": seconds}, not lost and not failed and not untranslated
 
     async def _inspect(self, name: str, data: bytes) -> authenticity.Evidence:
         async with self._inspecting:
             return await asyncio.to_thread(authenticity.inspect, name, data, self.settings.max_pages)
+
+    def _own_company(self, row: dict[str, Any]) -> None:
+        """Bills here are made out to us. Our own GSTIN or name in the seller's place: the model swapped seller and buyer,
+        or this is a bill we issued. Marked, not swapped: which of the two it is, a person sees at a glance."""
+        values, s = row["values"], self.settings
+        if not (values["VendorGST"] in s.gstins or (s.company_name and _plain(values["VendorName"]) == _plain(s.company_name))):
+            return
+        for f in ("VendorName", "VendorGST", "CustomerName", "CustomerGST"):
+            if values[f]:
+                row["levels"][f] = "check"
+                row["notes"][f] = "Our own company is in the seller's place: seller and buyer may be swapped, or this is a bill we issued."
+        row["confidence"] = score(row)
 
     def _date_gap(self, row: dict[str, Any]) -> None:
         """`checks.clean` lets a date pass when it is up to three years old or lies in the next year, so a 2026

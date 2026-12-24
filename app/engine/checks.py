@@ -78,6 +78,10 @@ NOT_AN_ANSWER = {
 }
 
 
+# Digits of the Indian scripts (Devanagari to Malayalam) as 0-9: "೨,೯೫೦" is 2,950. Done here, never sent anywhere.
+_DIGITS = {c: str(unicodedata.digit(chr(c))) for c in range(0x0900, 0x0E00) if unicodedata.category(chr(c)) == "Nd"}
+
+
 def _plain(text: str) -> str:
     """Lower case, punctuation and spacing ignored - for telling whether a value appears in a text."""
     return " ".join(re.sub(r"[\W_]+", " ", unicodedata.normalize("NFKC", text).lower()).split())
@@ -277,7 +281,7 @@ def words_amount(text: str) -> float | None:
 def _text(value: Any, one_line: bool = True) -> str:
     if not isinstance(value, str):
         return ""
-    value = value.strip().strip('"“”').strip()
+    value = value.translate(_DIGITS).strip().strip('"“”').strip()
     if value.lower() in NOT_AN_ANSWER:
         return ""
     if one_line:
@@ -388,6 +392,7 @@ def finish(row: dict[str, Any]) -> dict[str, Any]:
     """The last step for a row, once the pages of its invoice are together: do the lines add
     up to the invoice, what level has each line column, and the Confidence."""
     values, levels, notes, items = row["values"], row["levels"], row["notes"], row["items"]
+    picture = row.pop("picture", False)  # read off a photo or scan only: nothing of its own text to compare with
     real = [item for item in items if _is_item(item)]
     amounts = [parse_amount(item["values"]["UnitAmount"]) if item["values"]["UnitAmount"] else None for item in real]
     figure = {f: parse_amount(values[f]) if values[f] else None for f in ("InvoiceTotal", "TaxableValue", "TotalTaxAmount", "Discount")}
@@ -410,6 +415,10 @@ def finish(row: dict[str, Any]) -> dict[str, Any]:
                 f"The amounts of the lines add up to {summed:,.2f}; the total is {total:,.2f}"
                 + ("" if base is None else f", the taxable value {base:,.2f}") + ". A line may be missing, or the lines carry discounts."
             )
+            if picture:  # on a photo that is more often a line missed, merged or misread: each line amount gets a look
+                for item in real:
+                    if item["levels"]["UnitAmount"] == "read":
+                        item["levels"]["UnitAmount"] = "check"
     offs = [item for item in real if item["values"].get("Discount")]
     if offs:  # the sheet shows them line by line; the invoice's own value is their sum, unless the page gives more
         together = round(sum(float(item["values"]["Discount"]) for item in offs), 2)
@@ -426,6 +435,11 @@ def finish(row: dict[str, Any]) -> dict[str, Any]:
             for f in ITEM_FIELDS:
                 if item["levels"][f] == "read":
                     item["levels"][f] = "check"
+    if picture:  # a figure no sum and no amount in words confirms may be a misread digit: a person compares it
+        for f in AMOUNTS:
+            if levels[f] == "read":
+                levels[f] = "check"
+                notes.setdefault(f, "Read from a picture, and no sum or amount in words confirms it: compare with the bill.")
     for f in ITEM_FIELDS:  # a column is as doubtful as its most doubtful line
         found = [item["levels"][f] for item in real if item["values"][f]]
         levels[f] = min(found, key=lambda level: SCORE.get(level, 0)) if found else "empty"
@@ -440,6 +454,7 @@ def clean(raw: dict[str, Any], text: str, date_format: str) -> dict[str, Any] | 
     kind = raw.get("kind")
     if kind not in KINDS:
         return None
+    text = text.translate(_DIGITS)
     values = {f: _text(raw.get(f)) for f in FIELDS}
     for f in ("VendorName", "CustomerName", "BillingAddressRecipient", "VendorAddressRecipient"):
         values[f] = re.sub(r"^(m/s|messrs)\b\.?\s*", "", values[f], flags=re.IGNORECASE)  # a title, not part of the name
@@ -646,11 +661,13 @@ def clean(raw: dict[str, Any], text: str, date_format: str) -> dict[str, Any] | 
     for f in unsure:
         if levels[f] == "read":
             flag(f, "The model could not read this clearly.")
+        elif not values[f]:  # left empty rather than guessed: still a value a person must read off the bill
+            flag(f, "The model could not read this clearly and left it empty: read it off the bill.")
     for f in EXPECTED[kind]:
         if not values[f]:
-            notes[f] = "Not found on the page."
+            notes.setdefault(f, "Not found on the page.")
 
-    row = {"kind": kind, "values": values, "levels": levels, "notes": notes, "items": items}
+    row = {"kind": kind, "values": values, "levels": levels, "notes": notes, "items": items, "picture": not has_text}
     if "Items" in (raw.get("unsure") or []):
         row["items_unsure"] = True
     return row  # `merge` finishes it, once the pages of one invoice are together
@@ -721,5 +738,6 @@ def merge(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             kept["items"] = [item for item in kept["items"] if _is_item(item)] + more
         if row.get("items_unsure"):
             kept["items_unsure"] = True
+        kept["picture"] = kept.get("picture", False) and row.get("picture", False)
         kept["pages"] += row["pages"]
     return [finish(row) for row in merged]

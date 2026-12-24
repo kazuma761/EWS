@@ -1,11 +1,9 @@
 import asyncio
 import io
-import threading
 import time
 
 import openpyxl
 import pytest
-import uvicorn
 from fastapi.testclient import TestClient
 
 import make
@@ -14,15 +12,6 @@ from app import sheets
 from app.llama import Queue, grammar_of
 from app.main import create_app
 from app.settings import Settings
-
-
-@pytest.fixture(scope="session")
-def model():
-    server = uvicorn.Server(uvicorn.Config(fake, port=0, log_level="error"))
-    threading.Thread(target=server.run, daemon=True).start()
-    while not server.started:
-        time.sleep(0.02)
-    return f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
 
 
 @pytest.fixture

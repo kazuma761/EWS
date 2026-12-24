@@ -1,7 +1,7 @@
 # Invoice API
 
 Bills in (JPG, PNG, PDF, Word .docx), an Excel sheet out. One page to drop files on, and an API for everything it does.
-The model is Gemma 4 12B on llama.cpp. Nothing leaves the machine, and no bill is written to disk.
+The model is Gemma 4 12B on llama.cpp. Nothing leaves the machine unless you turn on Sarvam for Indian languages (below), and no bill is written to disk.
 
 ## Turn it on
 
@@ -36,6 +36,22 @@ times and every value that differs:
 
 The port and the reading settings are in `config.yaml`. Our company name and GSTINs go in `config.local.yaml`: copy
 `config.yaml` to it and fill them in. It is used instead of `config.yaml` when it exists, and git leaves it out.
+
+## Indian languages (Sarvam)
+
+Names, addresses and item lines printed in an Indian script (Hindi, Marathi, Bengali, Gujarati, Punjabi, Odia, Tamil,
+Telugu, Kannada, Malayalam) can be put into English by Sarvam AI's cloud API. Put `SARVAM_API_KEY=<your key>` in `.env`
+and start again. Without the key nothing is sent anywhere.
+
+- **What goes to Sarvam:** only those values, one at a time. Never the picture, the page, an amount, a date, a bill
+  number or a GSTIN. English values are not sent either.
+- **Names** (seller, buyer, the names with the addresses) are spelled in English letters, not translated: "ಶ್ರೀ ಲಕ್ಷ್ಮಿ
+  ಸ್ಟೋರ್ಸ್" becomes "Shri Lakshmi Stores". **Addresses and item lines** are translated (model `mayura:v1`, which
+  detects the language itself).
+- **The text as printed is kept** in the cell's note and on the "what to check" sheet. A translated value counts as
+  read, not confirmed, since the English cannot be found in the file.
+- Digits in an Indian script ("೨,೯೫೦") are turned into 0-9 on this machine, with or without a key.
+- If Sarvam fails (no network, quota used up), the text stays as printed and the file's notices say why.
 
 ## The Authenticity column
 
@@ -102,6 +118,20 @@ and amounts are read, and how they are written to Excel, is the same. The change
 - `reader.py`: pictures in a Word file are read in their own order (image2 before image10)
 - `export.py`: the list of columns can be chosen; control characters no longer stop the export; authenticity is on the "what to check" sheet
 - `pipeline.py` around it: an e-way bill page after an invoice is left out, since its items stood twice in the sheet; pages and files are read four at a time instead of one after the other; the same file twice is read once; a date in the future or more than 400 days old is marked, since a year misread as 2023 used to pass
+
+## Stricter reading of photos
+
+A photo or a scan has no text of its own to compare the model's reading with, so on those:
+
+- the model is told to give an empty value, and say it could not read it, when any character of an amount, date,
+  number or GSTIN is unclear, instead of guessing it. Such an empty value is marked for checking.
+- an amount that no sum and no amount in words confirms is marked for checking. Before, it counted as 80% and was not
+  marked. Taxable value + tax = total, the lines adding up, and the amount in words still confirm figures on a photo.
+- when the lines of a photo do not add up to the total, each line amount is marked: a line is probably missed,
+  merged or misread. On a PDF with text this stays a note, as before.
+- the model is told to go down the item table row by row (one entry per printed row), to keep seller and buyer apart,
+  and to return a blurred, tilted or cut-off bill rather than skip it.
+- our own GSTIN or company name in the seller's place marks seller and buyer: they are probably swapped.
 
 ## Tests
 

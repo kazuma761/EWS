@@ -36,6 +36,7 @@ from .errors import InvoiceError, ModelError, ModelUnavailable
 from .jobs import Jobs, new_files, read_all
 from .llama import Llama
 from .pipeline import InvoicePipeline
+from .sarvam import Sarvam
 from .settings import Settings, load
 
 MEDIA = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv; charset=utf-8"}
@@ -80,16 +81,19 @@ class ExportRequest(BaseModel):
     repeat_totals: bool = Field(False, description="Total and taxes on every row of a bill")
 
 
-def create_app(settings: Settings | None = None, llama: Llama | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, llama: Llama | None = None, sarvam: Sarvam | None = None) -> FastAPI:
     settings = settings or load()
     llama = llama or Llama(settings.model_url, settings.model_name, settings.model_key, settings.parallel, settings.context)
-    pipeline = InvoicePipeline(llama, settings)
+    sarvam = sarvam or (Sarvam(settings.sarvam_key) if settings.sarvam_key else None)
+    pipeline = InvoicePipeline(llama, settings, sarvam)
     jobs, library = Jobs(pipeline), sheets.Library(settings.data_dir / "templates")
 
     @asynccontextmanager
     async def life(_: FastAPI):
         yield
         await llama.close()
+        if sarvam:
+            await sarvam.close()
 
     app = FastAPI(title="Invoice API", version="1.0", lifespan=life, description=__doc__)
 

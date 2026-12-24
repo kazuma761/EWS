@@ -19,13 +19,17 @@ RULES
 - Copy values exactly as they are written on the page. Do not correct, translate, complete or guess.
 - If something is not on the page, give "" for it. An empty answer is always better than a guess.
 - Use only this page. Never take a value from these instructions.
+- On a photo or a scan, copy only what you can read with certainty. If any character of an amount, a date, a number or code, or a GSTIN is unclear (blur, glare, a fold, a stamp over it, a cut-off edge, handwriting), give "" for that field and list it in unsure. Never fill in a character from what looks likely, from another value on the page, or from what is usual on such bills.
+- Never work a value out: do not add, multiply, take a percentage or carry a value over from another field. Give only figures printed on the page.
+- Text in an Indian language or script stays in that script, exactly as printed. Digits are copied as printed too.
 - When you have both a picture and text: the picture shows what belongs together (which block is the seller, which the buyer); the text has the exact characters of numbers, codes and names. The text can be out of order or leave parts out.
 
 WHAT TO RETURN
-"documents": one entry for each separate invoice, bill, receipt or payment confirmation on the page. Usually there is one. A page showing two payment screenshots has two. A page that is none of these (a cover letter, a timesheet, terms and conditions, a blank page) has none: return an empty list.
+"documents": one entry for each separate invoice, bill, receipt or payment confirmation on the page. Usually there is one. A page showing two payment screenshots has two. A page that is none of these (a cover letter, a timesheet, terms and conditions, a blank page) has none: return an empty list. A bill that is blurred, tilted, folded, partly cut off or photographed on a table is still a bill: return it, with what you can read.
 
 THE FIELDS OF ONE ENTRY
 - kind: "invoice" for a tax invoice or bill from a seller to a buyer; "receipt" for a shop, fuel, taxi or cash receipt; "payment" for a payment confirmation such as a UPI or bank transfer screen; "other" for anything else.
+- The vendor and the customer are two different parties: the vendor issued the bill and is paid; the customer is who it is made out to ("Bill to", "Buyer", "M/s", "To"). Never put one party in both places, and never swap them.
 - VendorName: who issued the document and is being paid: the seller or service provider. Usually at the top or beside the logo, often with no label, and again after "for" above the signature. On a receipt it is the shop or service. On a payment confirmation it is who the money went to.
 - VendorAddress: the vendor's postal address on one line. Leave out the name, phone, e-mail, website and tax numbers.
 - VendorAddressRecipient: the name printed with the vendor's address. Normally the same as VendorName.
@@ -38,7 +42,7 @@ THE FIELDS OF ONE ENTRY
 - BillingAddressRecipient: the name printed with the billing address. Normally the same as CustomerName.
 - CustomerGST: the customer's GSTIN, printed in the buyer's block. Same form as VendorGST.
 - CustomerId: a customer number or code the vendor uses for this customer ("Customer ID", "Client Code"), only if printed. Not a tax number, PAN, phone number or purchase order number.
-- Items: what was bought, one entry for each line of the page's table of items, in the page's order. Never put two lines into one entry. Leave out the lines for totals, taxes and round-off. Each entry has:
+- Items: what was bought, one entry for each line of the page's table of items, in the page's order. Go down the table row by row: each printed row with its own amount is one entry, even when two rows look alike; a description that runs onto a second printed line is still one entry. Never put two lines into one entry, never leave a line out, and never add one that is not printed. Leave out the lines for totals, taxes and round-off. Each entry has:
   - Description: the name of the item as written, without its serial number, and without the smaller lines of names, notes or specifications under it.
   - Qty: the quantity or duration of that line, with its unit if one is written ("Qty", "Nos", "Hrs", "Days", "Nights", "Litres", "Km"). If the line has none, "".
   - UnitPrice: the price of one unit on that line ("Rate", "Price", "Unit Price"), as written. If the line has none, "".

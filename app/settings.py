@@ -22,6 +22,7 @@ class Settings:
     model_url: str = "http://127.0.0.1:8101"
     model_name: str = "gemma4:12b"
     model_key: str = ""
+    sarvam_key: str = ""  # set: Indian-script names, addresses and item lines are put into English by Sarvam's cloud API
     parallel: int = 4
     context: int = 16384
     max_pages: int = 40
@@ -56,6 +57,7 @@ def load(path: Path | None = None) -> Settings:
         model_url=(env.get("LLAMACPP_URL") or model.get("url") or default.model_url).rstrip("/"),
         model_name=model.get("name") or default.model_name,
         model_key=env.get("LLAMACPP_API_KEY") or "",
+        sarvam_key=env.get("SARVAM_API_KEY") or "",
         parallel=max(1, int(env.get("INVOICE_PARALLEL") or model.get("parallel") or default.parallel)),
         context=int(env.get("INVOICE_CONTEXT") or model.get("context") or default.context),
         max_pages=int(reading.get("max_pages") or default.max_pages),
