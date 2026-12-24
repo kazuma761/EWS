@@ -24,6 +24,7 @@ class Job:
     started: float = field(default_factory=time.monotonic)
     ended: float | None = None
     task: asyncio.Task | None = None
+    reading: list[asyncio.Task] = field(default_factory=list)  # one for each file, in the order of `files`
 
     def rows(self) -> list[dict[str, Any]]:
         return [row for file in self.files for row in file["rows"]]
@@ -33,15 +34,19 @@ class Job:
         return {"id": self.id, "state": state, "seconds": round((self.ended or time.monotonic()) - self.started, 1), "files": self.files}
 
 
-async def read_all(pipeline: InvoicePipeline, files: list[dict[str, Any]], data: list[bytes]) -> None:
-    """Reads the files side by side and writes what happens into `files`."""
+async def read_all(pipeline: InvoicePipeline, files: list[dict[str, Any]], data: list[bytes], reading: list | None = None) -> None:
+    """Reads the files side by side and writes what happens into `files`. Their tasks go into `reading`, so that one
+    file can be stopped (`Jobs.remove`) while the others go on."""
 
     async def one(file: dict[str, Any], content: bytes) -> None:
         def progress(message: str, done: int, pages: int) -> None:
-            file.update(state="waiting" if message.startswith("Waiting") else "reading", message=message, done=done, pages=pages)
+            if file["state"] != "removed":  # a page of a removed file can still report once before it stops
+                file.update(state="waiting" if message.startswith("Waiting") else "reading", message=message, done=done, pages=pages)
 
         try:
             answer = await pipeline.read(file["file"], content, progress)
+            if file["state"] == "removed":
+                return
             file.update(state="partial" if answer["notices"] else "done", message="", done=answer["pages"], **{k: answer[k] for k in ("pages", "rows", "notices", "seconds")})
         except InvoiceError as exc:
             file.update(state="error", message=str(exc))
@@ -49,7 +54,10 @@ async def read_all(pipeline: InvoicePipeline, files: list[dict[str, Any]], data:
             logging.getLogger("invoice-api").exception("A file could not be read")
             file.update(state="error", message="Something went wrong with this file. The reason is in the log of the service.")
 
-    await asyncio.gather(*(one(file, content) for file, content in zip(files, data)))
+    tasks = [asyncio.ensure_future(one(file, content)) for file, content in zip(files, data)]
+    if reading is not None:
+        reading[:] = tasks
+    await asyncio.gather(*tasks, return_exceptions=True)  # a removed file ends as cancelled; `one` catches the rest
     authenticity.across([row for file in files for row in file["rows"]])
 
 
@@ -69,7 +77,7 @@ class Jobs:
 
         async def work() -> None:
             try:
-                await read_all(self.pipeline, job.files, data)
+                await read_all(self.pipeline, job.files, data, job.reading)
             finally:
                 job.ended = time.monotonic()
 
@@ -85,6 +93,18 @@ class Jobs:
         if job and job.task:
             job.task.cancel()
         return job is not None
+
+    def remove(self, key: str, index: int) -> bool:
+        """Stops reading one file of a job and frees the model of its pages; the other files go on."""
+        job = self._jobs.get(key)
+        if not job or not 0 <= index < len(job.files):
+            return False
+        file = job.files[index]
+        if file["state"] in ("waiting", "reading"):
+            file.update(state="removed", message="Removed while it was read", rows=[])
+            if index < len(job.reading):
+                job.reading[index].cancel()
+        return True
 
     def _forget_old(self) -> None:
         now = time.monotonic()

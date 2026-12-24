@@ -100,6 +100,7 @@ curl -F files=@bill1.pdf -F format=xlsx -F template="Claim form" -o bills.xlsx h
 |---|---|
 | `POST /api/v1/invoices/read` | files in, JSON or the finished xlsx/csv out |
 | `POST /api/v1/jobs`, `GET` and `DELETE /api/v1/jobs/{id}` | the same in the background, with progress |
+| `DELETE /api/v1/jobs/{id}/files/{n}` | stop reading one file of a job (its place in the list, from 0); the others go on |
 | `POST /api/v1/export` | rows in, xlsx or csv out, by a template or a layout given there |
 | `GET /api/v1/templates`, `PUT` and `DELETE /api/v1/templates/{name}`, `POST /api/v1/templates/upload` | saved templates |
 | `POST /api/v1/compare` | finds the same bill twice in a list of rows |
