@@ -147,7 +147,8 @@ def test_one_file_can_be_removed_while_it_is_read(client):
 
 def test_model_down_and_key(tmp_path):
     with TestClient(create_app(Settings(model_url="http://127.0.0.1:9", data_dir=tmp_path, api_key="k"))) as c:
-        assert c.get("/health").json()["ok"] is False
+        down = c.get("/health")
+        assert down.status_code == 503 and down.json()["ok"] is False and "llamacpp/server/start.sh" in down.json()["fix"]
         assert c.get("/api/v1/config").status_code == 401
         found = c.post("/api/v1/invoices/read", files={"files": ("a.pdf", make.pdf([make.lines()]))}, headers={"X-API-Key": "k"}).json()["files"][0]
         assert found["state"] == "error" and "llama-server" in found["message"]
@@ -303,3 +304,8 @@ def test_nothing_in_a_cell_can_break_or_run(client):
     cell = openpyxl.load_workbook(io.BytesIO(table.content)).worksheets[0].cell(2, [t for t, _ in sheets.STANDARD].index("VendorName") + 1)
     assert cell.data_type == "s" and cell.value == '=HYPERLINK("http://x")'
     assert b"'=HYPERLINK" in client.post("/api/v1/export", json={"rows": [row], "format": "csv"}).content
+
+
+def test_health_is_200_when_the_model_answers(client):
+    up = client.get("/health")
+    assert up.status_code == 200 and up.json()["ok"] is True and "fix" not in up.json()

@@ -138,12 +138,19 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
         return FileResponse(PAGE, headers={"Cache-Control": "no-cache"})
 
     @app.get("/health", tags=["service"])
-    async def health() -> dict[str, Any]:
+    async def health() -> Any:
+        """200 when bills can be read. 503 when the model does not answer, with the reason and what to do."""
         try:
             names = await llama.models()
             return {"ok": True, "model": "ready", "names": names}
+        except ModelUnavailable as exc:
+            fix = ("Start the model server: in ollama-webui run llamacpp/server/start.sh (or here ./start.sh --own). "
+                   "Bills are refused until it answers; nothing needs a restart here.")
+            return JSONResponse({"ok": False, "model": str(exc), "fix": fix}, status_code=503)
         except InvoiceError as exc:
-            return {"ok": False, "model": str(exc)}
+            fix = ("The model server answered with an error. If it is about a key, put the web app's LLAMACPP_API_KEY "
+                   "in .env and start this service again (./stop.sh && ./start.sh).")
+            return JSONResponse({"ok": False, "model": str(exc), "fix": fix}, status_code=503)
 
     @app.get("/api/v1/config", dependencies=guard, tags=["service"])
     async def config() -> dict[str, Any]:

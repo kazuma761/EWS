@@ -178,7 +178,7 @@ td.conf{padding:7px 9px;font-weight:600;font-variant-numeric:tabular-nums}
     showTemplates(''); health();
   }
   async function health() {
-    const h = await json('/health').catch(() => ({ ok: false, model: 'The service does not answer.' }));
+    const h = await fetch('/health').then((res) => res.json()).catch(() => ({ ok: false, model: 'The service does not answer.' }));  // 503 carries the reason
     $('service').textContent = h.ok ? 'Model ready' : h.model;
     if (!h.ok) setTimeout(health, 10000);
   }

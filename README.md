@@ -32,6 +32,9 @@ cd invoice-api
 
 Then open http://127.0.0.1:8200. `./stop.sh` turns it off. The log is `invoice-api.log`.
 
+**Is it up?** `curl http://127.0.0.1:8200/health` answers 200 when bills can be read, and 503 when the model does not
+answer, with the reason (`model`) and what to do (`fix`). No answer at all: the service itself is down.
+
 The first start puts the Python packages in `.venv`. It needs Python 3.11 or newer.
 
 **Which model it uses:**
