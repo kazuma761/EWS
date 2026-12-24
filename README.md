@@ -1,57 +1,120 @@
 # Invoice API
 
-Bills in (JPG, PNG, PDF, Word .docx), an Excel sheet out. One page to drop files on, and an API for everything it does.
-The model is Gemma 4 12B on llama.cpp. Nothing leaves the machine unless you turn on Sarvam for Indian languages (below), and no bill is written to disk.
+Turns bills into an Excel sheet.
 
-## Turn it on
+- **In:** photos (JPG, PNG, WEBP, BMP, TIFF), PDFs and Word `.docx` files.
+- **Out:** an `.xlsx` or `.csv` sheet, one row for each item of each bill, with every doubtful value shaded.
+- **How:** Gemma 4 12B reads each page on this machine (llama.cpp). Code then checks every value it read.
+- **Private:** no bill is written to disk. Nothing leaves the machine, except Indian-language text when you turn on
+  Sarvam translation (see [Indian languages](#indian-languages)).
+
+There is a page to drop files on, and an API for everything the page does.
+
+## Contents
+
+1. [Start it](#start-it)
+2. [Use the page](#use-the-page)
+3. [Indian languages](#indian-languages)
+4. [How a bill is checked](#how-a-bill-is-checked)
+5. [The Authenticity column](#the-authenticity-column)
+6. [Your own sheet](#your-own-sheet)
+7. [API](#api)
+8. [Settings](#settings)
+9. [Where the code is](#where-the-code-is)
+10. [Tests](#tests)
+
+## Start it
 
 ```bash
 cd invoice-api
-```
-
-```bash
 ./start.sh
 ```
 
-Open http://127.0.0.1:8200. The routes are at http://127.0.0.1:8200/docs. `./stop.sh` turns it off.
+Then open http://127.0.0.1:8200. `./stop.sh` turns it off. The log is `invoice-api.log`.
 
-The first start installs the packages into `.venv` and needs Python 3.11 or newer.
+The first start puts the Python packages in `.venv`. It needs Python 3.11 or newer.
 
-It uses the web app's running llama-server (port 8101) and its settings, so it takes no more of the GPU. The key is read
-from `../backend/.env`, as the web app's own `start.sh` does; if this folder is somewhere else, copy `env.example` to
-`.env` and put `LLAMACPP_API_KEY` there. If `parallel` or `ctx-size` changes in the web app's `models.ini`, change
-`parallel` and `context` in `config.yaml` too.
+**Which model it uses:**
 
-`./start.sh --own` starts a separate model instead. It needs about 10.5 GB of free GPU memory, so not beside the web app's.
-It looks at pages in twice the detail, which helps with small or blurred photos.
+| Command | Model | GPU memory |
+|---|---|---|
+| `./start.sh` | the web app's running llama-server (port 8101) | none extra |
+| `./start.sh --own` | its own model server (port 8110), seeing pages in twice the detail: better for small print and blurred photos | about 10.5 GB free; not next to the web app's |
 
-### Is it faster?
+`./start.sh` finds the model server's key in `../backend/.env`, as the web app does. If this folder is somewhere else,
+copy `env.example` to `.env` and put `LLAMACPP_API_KEY` there.
 
-This reads the same bills the new way and then the old way (one page after another), on the same server, and prints both
-times and every value that differs:
+**Once, on a new machine:** copy `config.yaml` to `config.local.yaml` and fill in your company name and GSTINs.
+`config.local.yaml` is used instead of `config.yaml` when it exists, and git leaves it out, so they stay private.
 
-```bash
-.venv/bin/python -m app.speed ~/bills/*.pdf
-```
+## Use the page
 
-The port and the reading settings are in `config.yaml`. Our company name and GSTINs go in `config.local.yaml`: copy
-`config.yaml` to it and fill them in. It is used instead of `config.yaml` when it exists, and git leaves it out.
+1. **Add bills:** drop them on the page, or click to choose them.
+2. **Read bills:** starts reading. Each file shows how far it is.
+3. **While it reads:**
+   - **Remove** next to a file stops reading that file only. The others go on.
+   - **Stop** stops every file.
+   - **Clear all** stops everything and empties the page for a new session.
+4. **Look at the bills:** shaded values need a look.
+   - Click a value to correct it.
+   - Click a file name to open the bill.
+   - Tick **Checked** once you have compared a bill with the paper.
+   - **Add item** and **Remove item** fix the lines. Untick a bill to leave it out of the sheet.
+5. **Download:** **Excel** or **CSV**. You can add:
+   - a sheet of what to check, and why
+   - a sheet with one row per bill
+   - a totals row
+   - the bill's details or its totals repeated on every row
 
-## Indian languages (Sarvam)
+## Indian languages
 
-Names, addresses and item lines printed in an Indian script (Hindi, Marathi, Bengali, Gujarati, Punjabi, Odia, Tamil,
-Telugu, Kannada, Malayalam) can be put into English by Sarvam AI's cloud API. Put `SARVAM_API_KEY=<your key>` in `.env`
-and start again. Without the key nothing is sent anywhere.
+Put `SARVAM_API_KEY=<your key>` in `.env` and start again. Names, addresses and item lines printed in an Indian script
+are then put into English by Sarvam AI's cloud API. Without the key nothing is sent anywhere.
 
-- **What goes to Sarvam:** only those values, one at a time. Never the picture, the page, an amount, a date, a bill
-  number or a GSTIN. English values are not sent either.
-- **Names** (seller, buyer, the names with the addresses) are spelled in English letters, not translated: "ಶ್ರೀ ಲಕ್ಷ್ಮಿ
-  ಸ್ಟೋರ್ಸ್" becomes "Shri Lakshmi Stores". **Addresses and item lines** are translated (model `mayura:v1`, which
-  detects the language itself).
-- **The text as printed is kept** in the cell's note and on the "what to check" sheet. A translated value counts as
-  read, not confirmed, since the English cannot be found in the file.
-- Digits in an Indian script ("೨,೯೫೦") are turned into 0-9 on this machine, with or without a key.
-- If Sarvam fails (no network, quota used up), the text stays as printed and the file's notices say why.
+The scripts it handles are Hindi, Marathi, Bengali, Gujarati, Punjabi, Odia, Tamil, Telugu, Kannada and Malayalam.
+
+| | |
+|---|---|
+| **What goes to Sarvam** | only those values, one at a time. Never the picture, the page, an amount, a date, a bill number, a GSTIN, or a value already in English |
+| **Names** (seller, buyer, the names with the addresses) | spelled in English letters, not translated: "ಶ್ರೀ ಲಕ್ಷ್ಮಿ ಸ್ಟೋರ್ಸ್" becomes "Shri Lakshmi Stores" |
+| **Addresses and item lines** | translated (Sarvam's `mayura:v1`, which tells the language itself) |
+| **The text as printed** | kept in the cell's note and on the "what to check" sheet. A translated value counts as read, not confirmed |
+| **Digits** in an Indian script ("೨,೯೫೦") | turned into 0-9 on this machine, with or without a key |
+| **If Sarvam fails** (no network, quota used up) | the text stays as printed, and the file's notices say why |
+
+## How a bill is checked
+
+The model can misread a character or pick the wrong block, and it cannot tell when it has. So code checks every value
+and gives it one of four levels:
+
+| Level | Meaning | Shaded? | Counts for Confidence |
+|---|---|---|---|
+| ok | confirmed: found in the file's own text, a GSTIN whose check digit is right, a total that matches the amount in words, or sums that add up | no | 1.0 |
+| read | read from a picture, well formed, but nothing to confirm it | no | 0.8 |
+| check | a check failed, or the model could not read it clearly | **yes** | 0.35 |
+| empty | not on the bill (0.3 when the bill should have it) | no | 0.3 |
+
+**Confidence** is the weighted average of a bill's levels. It is a score from checks, not a probability.
+
+**Checks that work on every bill, scan or not:**
+
+- taxable value + tax = total (within a rupee of round-off)
+- the item lines add up to the total
+- quantity × unit price = the line's amount
+- the total matches the amount in words
+- a GSTIN's check digit; look-alike characters (O and 0, I and 1) are put right where the check digit proves it
+- dates are read day first; one in the future, or more than 400 days ago, is marked
+- our own GSTIN or company name in the seller's place is marked: seller and buyer are probably swapped
+
+**Photos and scans are read more strictly,** since they have no text of their own to compare with:
+
+- When any character of an amount, date, number or GSTIN is unclear, the model leaves the value empty instead of
+  guessing it. That empty value is marked.
+- An amount that no sum and no amount in words confirms is marked.
+- When the lines do not add up to the total, each line amount is marked: a line was probably missed, merged or misread.
+  On a PDF with text this is only a note.
+- The model is told to go down the item table row by row, to keep seller and buyer apart, and to return a blurred,
+  tilted or cut-off bill instead of skipping it.
 
 ## The Authenticity column
 
@@ -64,78 +127,137 @@ and start again. Without the key nothing is sent anywhere.
 | Generated | Made in Word, a design program or an AI tool while posing as something else |
 | Duplicate | The same bill is in this batch more than once |
 
-The reasons are beside each bill on the page, on the "what to check" sheet, and can be a column of their own.
-No AI decides this. It looks at: earlier versions left inside a PDF, text hidden under a white box or typed over a scan,
-Acrobat's edit marks, broken signatures, the e-invoice QR and its IRN, payment QR amounts, dates whose weekday is wrong,
-old files reworked, app receipts typed in an office program, picture editors and AI tools named in the file, GST check
-digits, and sums that do not give the printed total.
+The reasons are beside each bill on the page and on the "what to check" sheet, and can be a column of their own.
 
-What it cannot see: a photo or a WhatsApp picture has lost its history, so a careful change in one can pass as Original.
-The QR's data is compared, but the tax portal's signature on it is not checked. Duplicates are found within one batch, not
-against bills claimed in earlier months.
+No AI decides this. It looks at:
+- earlier versions left inside a PDF
+- text hidden under a white box or typed over a scan
+- Acrobat's edit marks and broken digital signatures
+- the e-invoice QR and its IRN, and payment QR amounts
+- dates whose weekday is wrong
+- old files reworked, and app receipts typed in an office program
+- picture editors and AI tools named in the file
+- GST check digits, and sums that do not give the printed total
+
+**What it cannot see:**
+- A photo or a WhatsApp picture has lost its history, so a careful change in one can pass as Original.
+- The QR's data is compared, but the tax portal's signature on it is not checked.
+- Duplicates are found within one batch, not against bills claimed in earlier months.
 
 ## Your own sheet
 
-On the page, "Choose columns" sets the columns, their order and headings, fixed columns (the same text on every row), one
-row for each item or each bill, and which bills go in. Save it as a template to use it again.
+**Choose columns** sets:
+- the columns, their order and their headings
+- fixed columns, with the same text on every row
+- one row for each item, or one for each bill
+- which bills go in, by their Authenticity
 
-"Use my Excel template" takes your own .xlsx: its row of headings is matched to the fields, the bills are filled in under
-it, and the rest of the workbook stays. These are replaced wherever they stand in it:
-`{{CompanyName}}` `{{OurGSTIN}}` `{{Date}}` `{{Bills}}` `{{Total}}`
+Save it as a template to use it again.
 
-Extra columns: `OurGSTIN`, `GSTMatch` (is the bill made out to one of our GSTINs: Yes, No, Not on bill),
+**Use my Excel template** takes your own `.xlsx`. Its row of headings is matched to the fields, the bills are filled in
+under it, and the rest of the workbook stays as it is. These are replaced wherever they stand in the workbook:
+`{{CompanyName}}` `{{OurGSTIN}}` `{{Date}}` `{{Bills}}` `{{Total}}`.
+
+Extra columns you can add: `OurGSTIN`, `GSTMatch` (is the bill made out to one of our GSTINs: Yes, No, Not on bill),
 `AuthenticityReason`, `SerialNo`, `Pages`.
 
 ## API
 
-```bash
-curl -F files=@bill1.pdf -F files=@bill2.jpg http://127.0.0.1:8200/api/v1/invoices/read
-```
+Every route is described, and can be tried, at http://127.0.0.1:8200/docs.
 
 ```bash
+# bills in, JSON out
+curl -F files=@bill1.pdf -F files=@bill2.jpg http://127.0.0.1:8200/api/v1/invoices/read
+
+# bills in, the finished Excel file out, in a saved template's layout
 curl -F files=@bill1.pdf -F format=xlsx -F template="Claim form" -o bills.xlsx http://127.0.0.1:8200/api/v1/invoices/read
 ```
 
-| Route | |
+| Route | What it does |
 |---|---|
 | `POST /api/v1/invoices/read` | files in, JSON or the finished xlsx/csv out |
-| `POST /api/v1/jobs`, `GET` and `DELETE /api/v1/jobs/{id}` | the same in the background, with progress |
+| `POST /api/v1/jobs` | the same in the background: answers at once with a job id |
+| `GET /api/v1/jobs/{id}` | how far a job is, and the bills read so far |
+| `DELETE /api/v1/jobs/{id}` | stop a job |
 | `DELETE /api/v1/jobs/{id}/files/{n}` | stop reading one file of a job (its place in the list, from 0); the others go on |
 | `POST /api/v1/export` | rows in, xlsx or csv out, by a template or a layout given there |
-| `GET /api/v1/templates`, `PUT` and `DELETE /api/v1/templates/{name}`, `POST /api/v1/templates/upload` | saved templates |
+| `GET /api/v1/templates` | the saved templates |
+| `PUT` and `DELETE /api/v1/templates/{name}`, `POST /api/v1/templates/upload` | save, delete, or upload your own .xlsx |
 | `POST /api/v1/compare` | finds the same bill twice in a list of rows |
-| `GET /health`, `GET /api/v1/config` | is it up; columns and settings |
+| `GET /health` | is it up, and does the model answer |
+| `GET /api/v1/config` | the columns and settings the page uses |
 
-To open it to the network, set `INVOICE_API_KEY` in `.env` and `server.host: 0.0.0.0` in `config.yaml`. Callers then send
-the key as `X-API-Key`.
+**From other machines:** set `INVOICE_API_KEY` in `.env` and `server.host: 0.0.0.0` in `config.local.yaml`. Callers
+then send the key as the `X-API-Key` header. The service refuses to start on the network without a key.
 
-## What changed in the engine
+## Settings
 
-`app/engine` is the reader, prompts, checks and export of the web app. How quantities, unit prices
-and amounts are read, and how they are written to Excel, is the same. The changes:
+**`config.local.yaml`** (or `config.yaml`). Restart after a change.
 
-- `prompts.py`, `checks.py`, `export.py`: the discount of each item. It goes into the Discount column of the item's row, as money (27.35% becomes 60.95). A bill with one discount for everything still has it once, on its first row
-- `llama.py`: the model writes each item on one line, which is less to write; bills take turns, so a long PDF does not hold up the short ones
-- `reader.py`: pictures in a Word file are read in their own order (image2 before image10)
-- `export.py`: the list of columns can be chosen; control characters no longer stop the export; authenticity is on the "what to check" sheet
-- `pipeline.py` around it: an e-way bill page after an invoice is left out, since its items stood twice in the sheet; pages and files are read four at a time instead of one after the other; the same file twice is read once; a date in the future or more than 400 days old is marked, since a year misread as 2023 used to pass
+| Key | Default | What it is |
+|---|---|---|
+| `company.name`, `company.gstins` | empty | your company, to tell bills made out to you, and to fill `{{CompanyName}}` and `{{OurGSTIN}}` |
+| `server.host`, `server.port` | `127.0.0.1`, `8200` | where the service listens |
+| `server.max_upload_mb` | 25 | the largest file taken |
+| `model.url`, `model.name` | `http://127.0.0.1:8101`, `gemma4:12B` | the model server |
+| `model.parallel`, `model.context` | 4, 16384 | pages read at once, and the memory they share: keep them equal to `parallel` and `ctx-size` in the web app's `models.ini` |
+| `reading.max_pages` | 40 | pages read from one file |
+| `reading.image_side` | 1600 | the size a page is drawn at for the model, in pixels |
+| `reading.date_format` | `%d-%b-%Y` | how dates are written in the sheet (31-Mar-2026) |
+| `reading.old_after_days` | 400 | a bill older than this is marked |
 
-## Stricter reading of photos
+**`.env`** (copy `env.example`). Git leaves it out.
 
-A photo or a scan has no text of its own to compare the model's reading with, so on those:
+| Variable | What it is |
+|---|---|
+| `LLAMACPP_API_KEY` | the model server's key |
+| `SARVAM_API_KEY` | turns on Indian-language translation |
+| `INVOICE_API_KEY` | asked of every caller when set; needed to open the service to the network |
+| `INVOICE_HOST`, `INVOICE_PORT` | override `server.host` and `server.port` |
+| `LLAMACPP_URL`, `INVOICE_PARALLEL`, `INVOICE_CONTEXT`, `INVOICE_IMAGE_SIDE` | override the model and reading settings |
+| `INVOICE_DATA` | where saved templates go (default `data/`) |
 
-- the model is told to give an empty value, and say it could not read it, when any character of an amount, date,
-  number or GSTIN is unclear, instead of guessing it. Such an empty value is marked for checking.
-- an amount that no sum and no amount in words confirms is marked for checking. Before, it counted as 80% and was not
-  marked. Taxable value + tax = total, the lines adding up, and the amount in words still confirm figures on a photo.
-- when the lines of a photo do not add up to the total, each line amount is marked: a line is probably missed,
-  merged or misread. On a PDF with text this stays a note, as before.
-- the model is told to go down the item table row by row (one entry per printed row), to keep seller and buyer apart,
-  and to return a blurred, tilted or cut-off bill rather than skip it.
-- our own GSTIN or company name in the seller's place marks seller and buyer: they are probably swapped.
+## Where the code is
+
+| File | What it does |
+|---|---|
+| `app/main.py` | the routes |
+| `app/pipeline.py` | a file in, its bills out: pages to the model, checks, merging pages, Authenticity, translation |
+| `app/jobs.py` | reading in the background, and stopping a job or one of its files |
+| `app/llama.py` | the calls to the model server, and the queue that shares it fairly between files |
+| `app/engine/reader.py` | a file into pages: text and a picture of each |
+| `app/engine/prompts.py` | what the model is told, and the JSON it must answer in |
+| `app/engine/checks.py` | cleaning and checking every value, and the Confidence |
+| `app/engine/export.py` | the sheet |
+| `app/sarvam.py` | translation with Sarvam |
+| `app/authenticity.py` | the Authenticity column |
+| `app/sheets.py` | your own columns and Excel templates |
+| `app/static/index.html` | the page |
+| `model/start-model.sh` | starts the model server of `./start.sh --own` |
+
+`app/engine` started as the web app's invoice engine. What is different here:
+
+- **Discounts:** each item's discount goes in its row, as money (27.35% becomes 60.95). A bill with one discount for
+  everything has it once, on its first row.
+- **Speed:** the model writes each item on one line, which is less to write. Pages and files are read four at a time,
+  and files take turns, so a long PDF does not hold up the short ones. The same file twice is read once.
+- **Word files:** pictures are read in their own order (image2 before image10).
+- **Export:** the columns can be chosen, control characters no longer stop the export, and Authenticity is on the
+  "what to check" sheet.
+- **Fewer wrong rows:** an e-way bill page after an invoice is left out, since its items stood twice in the sheet.
+- **Checks:** the stricter photo reading, the date limits and the own-company check above.
 
 ## Tests
 
 ```bash
 .venv/bin/pip install pytest && .venv/bin/python -m pytest tests
+```
+
+The tests use a stand-in for the model and for Sarvam, so they need neither.
+
+**Is it faster?** This reads the same bills the new way and the old way (one page after another) on the same server,
+and prints both times and every value that differs:
+
+```bash
+.venv/bin/python -m app.speed ~/bills/*.pdf
 ```
