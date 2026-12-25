@@ -64,7 +64,7 @@ fi
 nohup "$PY" -m app > invoice-api.log 2>&1 &
 echo $! > .pid
 for _ in $(seq 30); do
-  if curl -sf -o /dev/null --noproxy '*' "http://127.0.0.1:$PORT/health"; then
+  if [ "$(curl -s -o /dev/null -w '%{http_code}' --noproxy '*' "http://127.0.0.1:$PORT/health")" != 000 ]; then  # 503: up, model not
     echo "Ready: http://127.0.0.1:$PORT   (routes: /docs, log: invoice-api.log, stop: ./stop.sh)"
     curl -s --noproxy '*' "http://127.0.0.1:$PORT/health" | grep -q '"ok":true' || {
       echo "But the model does not answer it: $(curl -s --noproxy '*' "http://127.0.0.1:$PORT/health")"
