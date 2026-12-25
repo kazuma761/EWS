@@ -18,6 +18,7 @@ from .engine.checks import SCORE, score
 
 URL = "https://api.sarvam.ai"
 INDIAN = re.compile(r"[\u0900-\u0D7F]")  # Devanagari to Malayalam: the scripts Sarvam's translate and transliterate read
+REGIONAL = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u0900-\u0D7F\u1C50-\u1C7F\uABC0-\uABFF]")  # + Urdu/Kashmiri/Sindhi, Santali, Manipuri: all 22
 NAMES = ("VendorName", "CustomerName", "VendorAddressRecipient", "BillingAddressRecipient")  # spelled, not translated
 TEXTS = ("VendorAddress", "BillingAddress")  # translated, like each item's Description
 MAX_INPUT = 1000  # characters mayura:v1 takes at once
@@ -66,7 +67,7 @@ class Sarvam:
     async def detect(self, text: str) -> str:
         code = (await self._ask("/text-lid", {"input": text})).get("language_code")
         if code not in LANGUAGES:
-            raise SarvamError("Sarvam could not tell the language of this text: name it as the source.")
+            raise SarvamError("Could not tell the language of this text: name it as the source.")
         return code
 
     async def _ask(self, route: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -74,7 +75,7 @@ class Sarvam:
             async with self._gate:
                 answer = await self._http.post(route, json=body)
         except httpx.HTTPError as exc:
-            raise SarvamError(f"Can't reach Sarvam ({type(exc).__name__}).") from exc
+            raise SarvamError(f"Can't reach the translation service ({type(exc).__name__}).") from exc
         if answer.status_code >= 400:
             raise SarvamError(_message(answer))
         return answer.json()
@@ -106,11 +107,11 @@ class Sarvam:
             if vals is not values:
                 lines.append(printed)
                 continue
-            said = (f"Spelled in English letters by Sarvam; on the bill, in {language}: {printed}" if name
-                    else f"Translated from {language} by Sarvam; on the bill: {printed}")
+            said = (f"Spelled in English letters; on the bill, in {language}: {printed}" if name
+                    else f"Translated from {language}; on the bill: {printed}")
             notes[f] = f"{notes[f]} {said}" if notes.get(f) else said
         if lines:
-            said = "Item lines translated by Sarvam; on the bill: " + " | ".join(lines)
+            said = "Item lines translated; on the bill: " + " | ".join(lines)
             notes["Description"] = f"{notes['Description']} {said}" if notes.get("Description") else said
             found = [i["levels"]["Description"] for i in row["items"] if i["values"]["Description"]]
             levels["Description"] = min(found, key=lambda level: SCORE.get(level, 0))  # as `checks.finish` does
@@ -124,7 +125,7 @@ class Sarvam:
 def _result(data: dict[str, Any], field: str) -> str:
     text = str(data.get(field) or "").strip()
     if not text:
-        raise SarvamError("Sarvam answered without a translation.")
+        raise SarvamError("The translation came back empty.")
     return text
 
 
@@ -134,4 +135,4 @@ def _message(answer: httpx.Response) -> str:
     except ValueError:
         error = None
     message = error.get("message") if isinstance(error, dict) else error
-    return f"Sarvam: {message or f'HTTP {answer.status_code}'}"[:300]
+    return f"Translation failed: {message or f'HTTP {answer.status_code}'}"[:300]
