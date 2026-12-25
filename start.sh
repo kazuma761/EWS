@@ -61,6 +61,7 @@ fi
 if [ -f .pid ] && kill -0 "$(cat .pid)" 2>/dev/null && grep -qa "app" "/proc/$(cat .pid)/cmdline" 2>/dev/null; then
   kill "$(cat .pid)"; sleep 1
 fi
+rm -f .keeper-stopped  # asked to run: the keeper keeps it running again
 nohup "$PY" -m app > invoice-api.log 2>&1 &
 echo $! > .pid
 for _ in $(seq 30); do

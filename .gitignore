@@ -4,5 +4,6 @@ __pycache__/
 data/
 .env
 .pid
+.keeper-stopped
 *.log
 config.local.yaml
