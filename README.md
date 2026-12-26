@@ -222,6 +222,9 @@ Extra columns you can add: `OurGSTIN`, `GSTMatch` (is the bill made out to one o
 
 Every route is described, and can be tried, at http://127.0.0.1:8200/docs.
 
+**From your own app:** [INTEGRATION.md](INTEGRATION.md) has the whole flow (send bills, follow a job, read the
+results, make the sheet, handle errors) with examples in curl, Python and JavaScript.
+
 ```bash
 # bills in, JSON out
 curl -F files=@bill1.pdf -F files=@bill2.jpg http://127.0.0.1:8200/api/v1/invoices/read
