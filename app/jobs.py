@@ -13,6 +13,7 @@ from typing import Any
 from . import authenticity
 from .errors import InvoiceError
 from .pipeline import InvoicePipeline
+from .request_log import write
 
 KEPT_SECONDS = 1800
 
@@ -34,7 +35,8 @@ class Job:
         return {"id": self.id, "state": state, "seconds": round((self.ended or time.monotonic()) - self.started, 1), "files": self.files}
 
 
-async def read_all(pipeline: InvoicePipeline, files: list[dict[str, Any]], data: list[bytes], reading: list | None = None) -> None:
+async def read_all(pipeline: InvoicePipeline, files: list[dict[str, Any]], data: list[bytes], reading: list | None = None,
+                   log: dict[str, str] | None = None) -> None:
     """Reads the files side by side and writes what happens into `files`. Their tasks go into `reading`, so that one
     file can be stopped (`Jobs.remove`) while the others go on."""
 
@@ -54,11 +56,15 @@ async def read_all(pipeline: InvoicePipeline, files: list[dict[str, Any]], data:
             logging.getLogger("invoice-api").exception("A file could not be read")
             file.update(state="error", message="Something went wrong with this file. The reason is in the log of the service.")
 
+    started = time.monotonic()
     tasks = [asyncio.ensure_future(one(file, content)) for file, content in zip(files, data)]
     if reading is not None:
         reading[:] = tasks
     await asyncio.gather(*tasks, return_exceptions=True)  # a removed file ends as cancelled; `one` catches the rest
     authenticity.across([row for file in files for row in file["rows"]])
+    failed = [file["message"] if file["file"] in file["message"] else f'{file["file"]}: {file["message"]}' for file in files if file["state"] == "error"]
+    write("read", **(log or {}), files=len(files), names=", ".join(file["file"] for file in files)[:500], pages=sum(file["pages"] for file in files), bills=sum(len(file["rows"]) for file in files),
+          failed=len(failed), error="; ".join(failed)[:500], seconds=round(time.monotonic() - started, 1))
 
 
 def new_files(names: list[str]) -> list[dict[str, Any]]:
@@ -70,14 +76,14 @@ class Jobs:
         self.pipeline = pipeline
         self._jobs: dict[str, Job] = {}
 
-    def start(self, names: list[str], data: list[bytes]) -> Job:
+    def start(self, names: list[str], data: list[bytes], log: dict[str, str] | None = None) -> Job:
         self._forget_old()
         job = Job(secrets.token_urlsafe(12), new_files(names))
         self._jobs[job.id] = job
 
         async def work() -> None:
             try:
-                await read_all(self.pipeline, job.files, data, job.reading)
+                await read_all(self.pipeline, job.files, data, job.reading, log)
             finally:
                 job.ended = time.monotonic()
 
