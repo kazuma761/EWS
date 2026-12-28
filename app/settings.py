@@ -21,6 +21,7 @@ class Settings:
     port: int = 8200
     max_upload_mb: int = 25
     api_key: str = ""
+    caller_keys: dict[str, str] = field(default_factory=dict)  # name -> key, from the INVOICE_KEY_<name> lines
     model_url: str = "http://127.0.0.1:8101"
     model_name: str = "gemma4:12b"
     model_key: str = ""
@@ -56,6 +57,7 @@ def load(path: Path | None = None) -> Settings:
         port=int(env.get("INVOICE_PORT") or server.get("port") or default.port),
         max_upload_mb=int(server.get("max_upload_mb") or default.max_upload_mb),
         api_key=env.get("INVOICE_API_KEY") or "",
+        caller_keys={name.removeprefix("INVOICE_KEY_"): key for name, key in env.items() if name.startswith("INVOICE_KEY_") and key},
         model_url=(env.get("LLAMACPP_URL") or model.get("url") or default.model_url).rstrip("/"),
         model_name=model.get("name") or default.model_name,
         model_key=env.get("LLAMACPP_API_KEY") or "",

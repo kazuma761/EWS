@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -42,7 +41,7 @@ from .llama import Llama
 from .pipeline import InvoicePipeline
 from .request_log import RequestLog
 from .sarvam import Sarvam
-from .settings import Settings, load
+from .settings import Settings, key_matches, load
 
 MEDIA = {"xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "csv": "text/csv; charset=utf-8"}
 MAX_FILES, MAX_BATCH_MB = 200, 400
@@ -103,13 +102,15 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
     app = FastAPI(title="Invoice API", version="1.0", lifespan=life, description=__doc__)
     app.add_middleware(RequestLog)
 
+    keys = {**settings.caller_keys, **({"shared key": settings.api_key} if settings.api_key else {})}
+
     def allowed(request: Request) -> None:
-        if not settings.api_key:
+        if not keys:
             return
-        given = request.headers.get("x-api-key") or request.headers.get("authorization", "").removeprefix("Bearer ")
-        right = secrets.compare_digest(given.encode(), settings.api_key.encode())
-        request.state.who = "shared key" if right else "wrong key" if given else "no key"  # for the log
-        if not right:
+        names = [name for name, key in keys.items() if key_matches(request.headers, key)]
+        sent = "x-api-key" in request.headers or "authorization" in request.headers
+        request.state.who = names[0] if names else "wrong key" if sent else "no key"  # for the log
+        if not names:
             raise HTTPException(401, "An API key is needed: send it as the X-API-Key header.")
 
     def caller(request: Request) -> dict[str, str]:  # joins the log's line of a batch to the call that sent it

@@ -47,6 +47,10 @@ The first start puts the Python packages in `.venv`. It needs Python 3.11 or new
 `INVOICE_API_KEY` in `.env` (readable by this user only). Callers send it as the `X-API-Key` header; the page asks
 for it once per browser session.
 
+**A key for each caller.** With one shared key the log cannot tell callers apart. `./add-caller.sh accounts` makes a key
+for `accounts`, and the log then says `accounts` for its calls. Taking one away: delete its `INVOICE_KEY_accounts` line in
+`.env`. Both count from the next `./start.sh`. Only `INVOICE_API_KEY` works on the keeper, so callers cannot stop the API.
+
 **Which model it uses:**
 
 | Command | Model | GPU memory |
@@ -279,6 +283,7 @@ Callers send the key as the `X-API-Key` header, as on this machine.
 | `LLAMACPP_API_KEY` | the model server's key |
 | `SARVAM_API_KEY` | turns on Indian-language translation |
 | `INVOICE_API_KEY` | asked of every caller; the service does not start without it. The first `./start.sh` makes one |
+| `INVOICE_KEY_<name>` | the key of one caller, made by `./add-caller.sh <name>` |
 | `INVOICE_HOST`, `INVOICE_PORT` | override `server.host` and `server.port` |
 | `LLAMACPP_URL`, `INVOICE_PARALLEL`, `INVOICE_CONTEXT`, `INVOICE_IMAGE_SIDE` | override the model and reading settings |
 | `INVOICE_DATA` | where saved templates go (default `data/`) |
