@@ -31,7 +31,12 @@ cd invoice-api
 ./start.sh
 ```
 
-Then open http://127.0.0.1:8200. `./stop.sh` turns it off. The log is `invoice-api.log`.
+Then open http://127.0.0.1:8200. `./stop.sh` turns it off.
+
+**The log**, `invoice-api.log`, has one line for each call: when, a number for the call, who, the address and program
+it came from, what was asked, the answer, the seconds, the size sent, and the reason when it was refused or failed. One
+more for each batch read: the files' names, pages, bills, and which files failed and why. The caller gets the same number as
+the `X-Request-ID` header, so a complaint can be found. It has no bill text and no keys. Left out are `/health` and asking how far a job is. It starts empty at each start.
 
 **Is it up?** `curl http://127.0.0.1:8200/health` answers 200 when bills can be read, and 503 when the model does not
 answer, with the reason (`model`) and what to do (`fix`). No answer at all: the service itself is down.
@@ -284,6 +289,7 @@ Callers send the key as the `X-API-Key` header, as on this machine.
 |---|---|
 | `app/main.py` | the routes |
 | `app/pipeline.py` | a file in, its bills out: pages to the model, checks, merging pages, Authenticity, translation |
+| `app/request_log.py` | the log's line for each call and each batch |
 | `app/jobs.py` | reading in the background, and stopping a job or one of its files |
 | `app/keeper.py` | the keeper: restarts the API when it ends or hangs; `/status`, `/start`, `/stop`, `/restart` |
 | `deploy/install-keeper.sh` | installs the keeper as a systemd user service |

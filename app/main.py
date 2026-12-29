@@ -26,8 +26,11 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as AnyHTTPException
 
 from . import authenticity, sheets
 from .engine.checks import AMOUNTS, EXPECTED, ITEM_FIELDS, MISSING, ROUND_OFF, SCORE, WEIGHT
@@ -37,6 +40,7 @@ from .errors import InvoiceError, ModelError, ModelUnavailable
 from .jobs import Jobs, new_files, read_all
 from .llama import Llama
 from .pipeline import InvoicePipeline
+from .request_log import RequestLog
 from .sarvam import Sarvam
 from .settings import Settings, load
 
@@ -97,16 +101,33 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
             await sarvam.close()
 
     app = FastAPI(title="Invoice API", version="1.0", lifespan=life, description=__doc__)
+    app.add_middleware(RequestLog)
 
     def allowed(request: Request) -> None:
         if not settings.api_key:
             return
         given = request.headers.get("x-api-key") or request.headers.get("authorization", "").removeprefix("Bearer ")
-        if not secrets.compare_digest(given.encode(), settings.api_key.encode()):
+        right = secrets.compare_digest(given.encode(), settings.api_key.encode())
+        request.state.who = "shared key" if right else "wrong key" if given else "no key"  # for the log
+        if not right:
             raise HTTPException(401, "An API key is needed: send it as the X-API-Key header.")
 
+    def caller(request: Request) -> dict[str, str]:  # joins the log's line of a batch to the call that sent it
+        return {"id": request.state.id, "who": getattr(request.state, "who", "-")}
+
+    @app.exception_handler(RequestValidationError)
+    async def malformed(request: Request, exc: RequestValidationError) -> Response:
+        request.state.error = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors())[:300]
+        return await request_validation_exception_handler(request, exc)
+
+    @app.exception_handler(AnyHTTPException)  # also the 404 of an address that does not exist
+    async def refused(request: Request, exc: AnyHTTPException) -> Response:
+        request.state.error = str(exc.detail)[:300]
+        return await http_exception_handler(request, exc)
+
     @app.exception_handler(InvoiceError)
-    async def told(_: Request, exc: InvoiceError) -> JSONResponse:
+    async def told(request: Request, exc: InvoiceError) -> JSONResponse:
+        request.state.error = str(exc)[:300]
         return JSONResponse({"detail": str(exc)}, 503 if isinstance(exc, ModelUnavailable) else 502 if isinstance(exc, ModelError) else 422)
 
     async def take(files: list[UploadFile]) -> tuple[list[str], list[bytes]]:
@@ -164,6 +185,7 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
 
     @app.post("/api/v1/invoices/read", dependencies=guard, tags=["read"])
     async def read(
+        request: Request,
         files: Annotated[list[UploadFile], File(description="PDF, JPG, PNG, WebP, DOCX ...; one or many")],
         format: Annotated[Literal["json", "xlsx", "csv"], Form()] = "json",
         template: Annotated[str, Form(description="For xlsx and csv: the name of a saved template")] = "",
@@ -173,7 +195,7 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
             library.get(template)  # a wrong name is said now, not after the reading
         names, data = await take(files)
         out = new_files(names)
-        await read_all(pipeline, out, data)
+        await read_all(pipeline, out, data, log=caller(request))
         rows = [row for file in out for row in file["rows"]]
         if format == "json":
             return {"files": out}
@@ -182,9 +204,9 @@ def create_app(settings: Settings | None = None, llama: Llama | None = None, sar
         return await asyncio.to_thread(sheet, rows, format, template, None, Options(checks=True))
 
     @app.post("/api/v1/jobs", status_code=202, dependencies=guard, tags=["read"])
-    async def start(files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
+    async def start(request: Request, files: Annotated[list[UploadFile], File()]) -> dict[str, Any]:
         names, data = await take(files)
-        return jobs.start(names, data).view()
+        return jobs.start(names, data, caller(request)).view()
 
     @app.get("/api/v1/jobs/{job}", dependencies=guard, tags=["read"])
     async def look(job: str) -> dict[str, Any]:
