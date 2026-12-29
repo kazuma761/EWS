@@ -1,0 +1,79 @@
+# Watches the invoice API, its model server and this machine. Started by ./start.sh, which writes .env first.
+# It uses no GPU memory, and its own memory is capped so that it cannot take the bills' share.
+name: invoice-monitoring
+
+x-common: &common
+  restart: unless-stopped
+  network_mode: host  # no Docker network of its own: its address range could clash with the office's
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  grafana:  # the screens
+    <<: *common
+    image: grafana/grafana:13.4.1
+    user: ${RUN_AS}
+    mem_limit: 768m
+    environment:
+      GF_SERVER_HTTP_ADDR: ${GRAFANA_BIND}
+      GF_SERVER_HTTP_PORT: ${GRAFANA_PORT}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/invoices.json
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"  # nothing is downloaded or reported
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - ${DATA}/grafana:/var/lib/grafana
+
+  prometheus:  # the numbers
+    <<: *common
+    image: prom/prometheus:v3.17.0
+    user: ${RUN_AS}
+    mem_limit: 1g
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.listen-address=127.0.0.1:9091  # no password of its own: never open it to the network
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=10GB
+      - --web.enable-remote-write-receiver
+    volumes: ["${DATA}/prometheus:/prometheus"]
+
+  loki:  # the logs
+    <<: *common
+    image: grafana/loki:3.7.11
+    user: ${RUN_AS}
+    mem_limit: 1g
+    command: [-config.file=/etc/loki/config.yaml]
+    volumes:
+      - ./loki.yaml:/etc/loki/config.yaml:ro
+      - ${DATA}/loki:/loki
+
+  alloy:  # collects: this machine, "does it answer", and the logs
+    <<: *common
+    image: grafana/alloy:v1.23.0
+    user: ${RUN_AS}
+    group_add: ["${DOCKER_GID}", "${JOURNAL_GID}"]
+    mem_limit: 512m
+    command: [run, --server.http.listen-addr=127.0.0.1:12345, --storage.path=/data, --disable-reporting, /etc/alloy/config.alloy]
+    environment: {INVOICE_URL: "${INVOICE_URL}", MODEL_URL: "${MODEL_URL}", GOMEMLIMIT: 450MiB}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - ${DATA}/alloy:/data
+      - ${INVOICE_DIR}:/invoice-api:ro  # the folder, not the file: a new log file is then seen too
+      - /run/log/journal:/run/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro  # for the model server's log
+
+  gpu:  # collects: the graphics card
+    <<: *common
+    image: utkuozdemir/nvidia_gpu_exporter:2.2.0
+    mem_limit: 256m
+    pid: host  # to name the program that holds the GPU memory
+    gpus: all
+    environment: {NVIDIA_DRIVER_CAPABILITIES: utility}
+    command: [--collect.compute-apps, "--web.listen-address=127.0.0.1:9835"]
